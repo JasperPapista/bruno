@@ -1,0 +1,10 @@
+{
+  "collections": [
+    {
+      "path": "{{workspacePath}}/collections/sub-envs",
+      "securityConfig": {
+        "jsSandboxMode": "safe"
+      }
+    }
+  ]
+}

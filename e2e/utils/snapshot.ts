@@ -122,3 +122,18 @@ export const waitForSnapshotCollectionEnvironment = async (
     return entry ? (entry.selectedEnvironment ?? '') : null;
   }, { timeout }).toBe(selectedEnvironment);
 };
+
+export const waitForSnapshotCollectionSubEnvironment = async (
+  userDataPath: string,
+  collectionPath: string,
+  selectedSubEnvironment: string,
+  options: { timeout?: number } = {}
+) => {
+  const { timeout = 15000 } = options;
+
+  await expect.poll(() => {
+    const snapshot = readSnapshot(userDataPath);
+    const entry = findSnapshotCollectionEntry(snapshot, collectionPath);
+    return entry ? (entry.selectedSubEnvironment ?? '') : null;
+  }, { timeout }).toBe(selectedSubEnvironment);
+};

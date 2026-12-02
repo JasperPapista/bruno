@@ -77,7 +77,7 @@ describe('goToVariableDefinition', () => {
     expect(addTab).toHaveBeenCalledWith(expect.objectContaining({ uid: 'col-1-environment-settings', type: 'environment-settings' }));
     expect(updateTabState).toHaveBeenCalledWith({
       uid: 'col-1-environment-settings',
-      tabState: { environment: { tab: 'variables' } }
+      tabState: { environment: { tab: 'variables' }, subEnvUid: null }
     });
   });
 
@@ -88,7 +88,7 @@ describe('goToVariableDefinition', () => {
 
     expect(updateTabState).toHaveBeenCalledWith({
       uid: 'col-1-environment-settings',
-      tabState: { environment: { tab: 'secrets' } }
+      tabState: { environment: { tab: 'secrets' }, subEnvUid: null }
     });
   });
 
@@ -100,7 +100,7 @@ describe('goToVariableDefinition', () => {
 
     expect(updateTabState).toHaveBeenCalledWith({
       uid: 'col-1-environment-settings',
-      tabState: { envUid: 'env-prod', environment: { tab: 'secrets' } }
+      tabState: { envUid: 'env-prod', environment: { tab: 'secrets' }, subEnvUid: null }
     });
   });
 
@@ -116,7 +116,26 @@ describe('goToVariableDefinition', () => {
 
     expect(updateTabState).toHaveBeenCalledWith({
       uid: 'col-1-environment-settings',
-      tabState: { envUid: 'env-base', environment: { tab: 'variables' } }
+      tabState: { envUid: 'env-base', environment: { tab: 'variables' }, subEnvUid: null }
+    });
+  });
+
+  it('opens a sub-environment\'s row under its environment', () => {
+    const collectionWithSubEnvironments = {
+      uid: 'col-1',
+      environments: [{ uid: 'env-local', name: 'local' }],
+      subEnvironments: [{ uid: 'sub-local-admin', name: 'admin', parentEnvironmentName: 'local' }]
+    };
+    const scopeInfo = {
+      type: 'environment',
+      data: { environment: collectionWithSubEnvironments.subEnvironments[0], variable: { name: 'password', secret: true } }
+    };
+
+    goToVariableDefinition(scopeInfo, collectionWithSubEnvironments, null, 'password');
+
+    expect(updateTabState).toHaveBeenCalledWith({
+      uid: 'col-1-environment-settings',
+      tabState: { envUid: 'env-local', subEnvUid: 'sub-local-admin', environment: { tab: 'secrets' } }
     });
   });
 

@@ -16,6 +16,20 @@ export const valueToEditorText = (value) => {
 
 export const secretRevealKey = (section, name) => `${section}:${name}`;
 
+/**
+ * The enabled variables that take effect, one per name, picked the way requests resolve them
+ * (`toVariablesMap`): a secret wins over a plain variable of the same name, otherwise the later row wins.
+ */
+export const getEffectiveVariables = (variables = []) => {
+  const effective = new Map();
+  for (const variable of variables) {
+    if (!variable.name || !variable.enabled) continue;
+    if (!variable.secret && effective.get(variable.name)?.secret) continue;
+    effective.set(variable.name, variable);
+  }
+  return [...effective.values()];
+};
+
 /** Drop Variables persistence that is tied to a specific environment's values. */
 export const clearEnvironmentBoundPersistence = (scope) => {
   if (!scope) return;

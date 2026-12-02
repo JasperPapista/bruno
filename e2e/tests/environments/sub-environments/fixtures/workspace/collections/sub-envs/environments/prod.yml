@@ -1,0 +1,6 @@
+name: prod
+variables:
+  - name: host
+    value: http://localhost:8081
+  - name: baseUrl
+    value: https://api.example.com

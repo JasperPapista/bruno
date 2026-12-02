@@ -1,8 +1,9 @@
 import { IconCopy, IconEdit, IconTrash, IconCheck, IconX, IconSearch, IconDeviceFloppy } from '@tabler/icons';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { resolveEnvironmentInheritance } from '@usebruno/common/utils';
-import { renameEnvironment, saveEnvironmentExtends, updateEnvironmentColor } from 'providers/ReduxStore/slices/collections/actions';
+import { resolveEnvironmentInheritance, resolveSubEnvironment } from '@usebruno/common/utils';
+import { renameEnvironment, renameSubEnvironment, saveEnvironmentExtends, updateEnvironmentColor } from 'providers/ReduxStore/slices/collections/actions';
+import { getSubEnvironmentNameError } from 'utils/environments';
 import { validateName, validateNameError } from 'utils/common/regex';
 import toast from 'react-hot-toast';
 import CopyEnvironment from 'components/Environments/EnvironmentSettings/CopyEnvironment';
@@ -16,10 +17,16 @@ import { updateTabState } from 'providers/ReduxStore/slices/tabs';
 import useEnvironmentTabs from 'hooks/useEnvironmentTabs';
 import StyledWrapper from './StyledWrapper';
 import DeleteCollectionEnvironments from '../../DeleteCollectionEnvironments';
+import DeleteSubEnvironment from '../../DeleteSubEnvironment';
 
-const EnvironmentDetails = ({ environment, setIsModified, collection, searchQuery, setSearchQuery, isSearchExpanded, setIsSearchExpanded, debouncedSearchQuery, searchInputRef }) => {
+/**
+ * Shows an environment, or with `parentEnvironment` one of its sub-environments: the parent's
+ * resolved variables then appear as read-only inherited rows under the sub-environment's own.
+ */
+const EnvironmentDetails = ({ environment, parentEnvironment, setIsModified, collection, searchQuery, setSearchQuery, isSearchExpanded, setIsSearchExpanded, debouncedSearchQuery, searchInputRef }) => {
   const dispatch = useDispatch();
   const environments = collection?.environments || [];
+  const isSubEnvironment = Boolean(parentEnvironment);
 
   const [openDeleteModal, setOpenDeleteModal] = useState(false);
   const [openCopyModal, setOpenCopyModal] = useState(false);
@@ -35,12 +42,18 @@ const EnvironmentDetails = ({ environment, setIsModified, collection, searchQuer
   const inheritedEnvironmentVariables = useMemo(() => {
     const draft = environmentsDraft?.environmentUid === environment.uid ? environmentsDraft : null;
     const liveEnvironment = { ...environment, variables: draft?.variables || environment.variables || [] };
-    const { inheritedVariables } = resolveEnvironmentInheritance({
-      environments: collection?.environments || [],
-      targetEnvironment: liveEnvironment
-    });
+    const { inheritedVariables } = parentEnvironment
+      ? resolveSubEnvironment({
+          environments: collection?.environments || [],
+          targetEnvironment: parentEnvironment,
+          subEnvironment: liveEnvironment
+        })
+      : resolveEnvironmentInheritance({
+          environments: collection?.environments || [],
+          targetEnvironment: liveEnvironment
+        });
     return inheritedVariables;
-  }, [environment, environmentsDraft, collection?.environments]);
+  }, [environment, parentEnvironment, environmentsDraft, collection?.environments]);
 
   const tabs = useEnvironmentTabs({ environment, draft: environmentsDraft, inheritedEnvironmentVariables });
 
@@ -62,6 +75,11 @@ const EnvironmentDetails = ({ environment, setIsModified, collection, searchQuer
   const rightContentRef = useRef(null);
 
   const validateEnvironmentName = (name) => {
+    if (isSubEnvironment) {
+      const siblings = (collection?.subEnvironments || []).filter((e) => e.parentEnvironmentName === parentEnvironment.name);
+      return getSubEnvironmentNameError(name, siblings, environment.uid);
+    }
+
     if (!name || name.trim() === '') {
       return 'Name is required';
     }
@@ -106,9 +124,10 @@ const EnvironmentDetails = ({ environment, setIsModified, collection, searchQuer
       return;
     }
 
-    dispatch(renameEnvironment(newName, environment.uid, collection.uid))
+    const rename = isSubEnvironment ? renameSubEnvironment : renameEnvironment;
+    dispatch(rename(newName, environment.uid, collection.uid))
       .then(() => {
-        toast.success('Environment renamed!');
+        toast.success(isSubEnvironment ? 'Sub-environment renamed!' : 'Environment renamed!');
         setIsRenaming(false);
         setNewName('');
         setNameError('');
@@ -194,7 +213,10 @@ const EnvironmentDetails = ({ environment, setIsModified, collection, searchQuer
 
   return (
     <StyledWrapper>
-      {openDeleteModal && (
+      {openDeleteModal && isSubEnvironment && (
+        <DeleteSubEnvironment subEnvironment={environment} collectionUid={collection.uid} onClose={() => setOpenDeleteModal(false)} />
+      )}
+      {openDeleteModal && !isSubEnvironment && (
         <DeleteCollectionEnvironments collectionUid={collection.uid} environments={[environment]} activeEnvironmentUid={collection?.activeEnvironmentUid} onClose={() => setOpenDeleteModal(false)} />
       )}
       {openCopyModal && (
@@ -240,35 +262,42 @@ const EnvironmentDetails = ({ environment, setIsModified, collection, searchQuer
             </>
           ) : (
             <div className="flex items-center gap-2">
-              <h2 className="title" data-testid="env-details-title">{environment.name}</h2>
-              <ColorPicker color={environment.color} onChange={handleColorChange} />
+              <h2 className="title" data-testid="env-details-title">
+                {isSubEnvironment && <span className="parent-environment-name">{parentEnvironment.name} › </span>}
+                {environment.name}
+              </h2>
+              {!isSubEnvironment && <ColorPicker color={environment.color} onChange={handleColorChange} />}
             </div>
           )}
         </div>
         {nameError && isRenaming && <div className="title-error">{nameError}</div>}
         <div className="actions">
-          <InheritsFrom
-            environment={environment}
-            environments={environments}
-            inheritedEnvironmentName={environment.extends}
-            onChange={handleExtendsChange}
-          />
+          {!isSubEnvironment && (
+            <InheritsFrom
+              environment={environment}
+              environments={environments}
+              inheritedEnvironmentName={environment.extends}
+              onChange={handleExtendsChange}
+            />
+          )}
           <ActionIcon label="Save All" onClick={handleSaveAll} data-testid="save-all-env">
             <IconDeviceFloppy size={15} strokeWidth={1.5} />
           </ActionIcon>
           <ActionIcon label="Rename" onClick={handleRenameClick} data-testid="env-rename-action">
             <IconEdit size={15} strokeWidth={1.5} />
           </ActionIcon>
-          <ActionIcon label="Copy" onClick={() => setOpenCopyModal(true)} data-testid="env-copy-action">
-            <IconCopy size={15} strokeWidth={1.5} />
-          </ActionIcon>
+          {!isSubEnvironment && (
+            <ActionIcon label="Copy" onClick={() => setOpenCopyModal(true)} data-testid="env-copy-action">
+              <IconCopy size={15} strokeWidth={1.5} />
+            </ActionIcon>
+          )}
           <ActionIcon label="Delete" onClick={() => setOpenDeleteModal(true)} colorOnHover="danger" data-testid="env-delete-action">
             <IconTrash size={15} strokeWidth={1.5} />
           </ActionIcon>
         </div>
       </div>
 
-      <EnvironmentInheritanceWarning environment={environment} environments={environments} />
+      <EnvironmentInheritanceWarning environment={parentEnvironment ?? environment} environments={environments} />
 
       <div className="tabs-container">
         <ResponsiveTabs

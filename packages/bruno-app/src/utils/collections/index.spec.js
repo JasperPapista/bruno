@@ -12,6 +12,8 @@ import {
   getEnvironmentVariablesMasked,
   resolveEnabledVariable,
   getEnvironmentVariables,
+  resolveActiveEnvironment,
+  createVariableScopeScanContext,
   getVisibleSidebarUidsInOrder,
   getSelectionInfo,
   getBulkActionsSelection,
@@ -1272,5 +1274,99 @@ describe('getCloneDisplayName', () => {
     const nested = collectionWithRootCopy.items[2].items[0];
 
     expect(getCloneDisplayName(collectionWithRootCopy, nested)).toBe('profile copy 2');
+  });
+});
+
+describe('sub-environments', () => {
+  const variable = (name, value, extra = {}) => ({ uid: `var-${name}-${value}`, name, value, enabled: true, secret: false, ...extra });
+
+  const buildCollection = ({ activeEnvironmentUid = 'env-local', activeSubEnvironmentUid = 'sub-local-admin' } = {}) => ({
+    activeEnvironmentUid,
+    activeSubEnvironmentUid,
+    environments: [
+      { uid: 'env-local', name: 'local', variables: [variable('baseUrl', 'http://localhost:3000'), variable('username', 'guest')] },
+      { uid: 'env-prod', name: 'prod', variables: [variable('baseUrl', 'https://api.example.com')] }
+    ],
+    subEnvironments: [
+      {
+        uid: 'sub-local-admin',
+        name: 'admin',
+        parentEnvironmentName: 'local',
+        variables: [variable('username', 'admin'), variable('password', 'secret1', { secret: true })]
+      },
+      {
+        uid: 'sub-prod-admin',
+        name: 'admin',
+        parentEnvironmentName: 'prod',
+        variables: [variable('username', 'admin'), variable('password', 'secret2', { secret: true })]
+      }
+    ]
+  });
+
+  it('sends local › admin values: the parent baseUrl with the sub-environment credentials', () => {
+    expect(getEnvironmentVariables(buildCollection())).toEqual({
+      baseUrl: 'http://localhost:3000',
+      username: 'admin',
+      password: 'secret1'
+    });
+  });
+
+  it('uses the parent alone when no sub-environment is selected', () => {
+    expect(getEnvironmentVariables(buildCollection({ activeSubEnvironmentUid: null }))).toEqual({
+      baseUrl: 'http://localhost:3000',
+      username: 'guest'
+    });
+  });
+
+  it('sends prod › admin values', () => {
+    const collection = buildCollection({ activeEnvironmentUid: 'env-prod', activeSubEnvironmentUid: 'sub-prod-admin' });
+
+    expect(getEnvironmentVariables(collection)).toEqual({
+      baseUrl: 'https://api.example.com',
+      username: 'admin',
+      password: 'secret2'
+    });
+  });
+
+  it('ignores a selected sub-environment that belongs to another parent', () => {
+    const collection = buildCollection({ activeEnvironmentUid: 'env-prod', activeSubEnvironmentUid: 'sub-local-admin' });
+
+    expect(getEnvironmentVariables(collection)).toEqual({ baseUrl: 'https://api.example.com' });
+  });
+
+  it('masks a secret defined only in the sub-environment', () => {
+    expect(getEnvironmentVariablesMasked(buildCollection())).toEqual(['password']);
+  });
+
+  it('hands requests the sub-environment rows as own rows and the parent rows as inherited', () => {
+    const environment = resolveActiveEnvironment(buildCollection());
+
+    expect(environment).toMatchObject({ uid: 'env-local', name: 'local' });
+    expect(environment.variables.map((v) => v.name)).toEqual(['username', 'password']);
+    expect(environment.inheritedVariables.map((v) => [v.name, v.inheritedFrom.name])).toEqual([['baseUrl', 'local']]);
+  });
+
+  it.each([
+    ['without a scan context', () => undefined],
+    ['with a scan context', (collection) => createVariableScopeScanContext(collection)]
+  ])('attributes a sub-environment row to the sub-environment %s', (_label, scanContextFor) => {
+    const collection = buildCollection();
+    const scopeInfo = getVariableScope('username', collection, null, { scanContext: scanContextFor(collection) });
+
+    expect(scopeInfo.type).toBe('environment');
+    expect(scopeInfo.value).toBe('admin');
+    expect(scopeInfo.data.environment.uid).toBe('sub-local-admin');
+    expect(scopeInfo.inheritedFrom).toBeUndefined();
+  });
+
+  it.each([
+    ['without a scan context', () => undefined],
+    ['with a scan context', (collection) => createVariableScopeScanContext(collection)]
+  ])('marks a parent row as inherited from the parent %s', (_label, scanContextFor) => {
+    const collection = buildCollection();
+    const scopeInfo = getVariableScope('baseUrl', collection, null, { scanContext: scanContextFor(collection) });
+
+    expect(scopeInfo.value).toBe('http://localhost:3000');
+    expect(scopeInfo.inheritedFrom).toEqual({ name: 'local', uid: 'env-local' });
   });
 });

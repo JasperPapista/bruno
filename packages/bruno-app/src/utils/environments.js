@@ -1,6 +1,6 @@
 import { isEqual } from 'lodash';
 import { parseToRgb } from 'polished';
-import { getDuplicateSecretNames } from '@usebruno/common/utils';
+import { getDuplicateSecretNames, validateName, validateNameError } from '@usebruno/common/utils';
 import { uuid } from './common/index';
 import { INVALID_VARIABLE_NAMES_ERROR_PREFIX } from './common/variables';
 
@@ -178,6 +178,23 @@ export const generateCopyName = (baseName, existingNames) => {
     newName = `${baseName} copy ${counter}`;
   }
   return newName;
+};
+
+/**
+ * Why `name` cannot name a sub-environment next to `siblings` (the other sub-environments of the
+ * same environment), or null when it can. `excludeUid` is the one being renamed.
+ */
+export const getSubEnvironmentNameError = (name, siblings = [], excludeUid = null) => {
+  if (!name || name.trim() === '') {
+    return 'Name is required';
+  }
+
+  if (!validateName(name)) {
+    return validateNameError(name);
+  }
+
+  const isDuplicate = siblings.some((e) => e.uid !== excludeUid && normalizeEnvName(e.name) === normalizeEnvName(name));
+  return isDuplicate ? 'Sub-environment already exists' : null;
 };
 
 /**

@@ -41,6 +41,7 @@ import MenuDropdown from 'ui/MenuDropdown';
 import CloseWorkspace from 'components/Sidebar/CloseWorkspace';
 import CreateWorkspace from 'components/WorkspaceSidebar/CreateWorkspace';
 import EnvironmentSelector from 'components/Environments/EnvironmentSelector';
+import SubEnvironmentSelector from 'components/Environments/SubEnvironmentSelector';
 import ToolHint from 'components/ToolHint';
 import JsSandboxMode from 'components/SecuritySettings/JsSandboxMode';
 import ActionIcon from 'ui/ActionIcon';
@@ -809,6 +810,7 @@ const CollectionHeader = ({ collection, isScratchCollection }) => {
               <span>
                 <EnvironmentSelector collection={collection} />
               </span>
+              <SubEnvironmentSelector collection={collection} />
             </>
           )}
         </div>

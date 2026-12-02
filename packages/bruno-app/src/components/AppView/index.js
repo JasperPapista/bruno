@@ -1,9 +1,8 @@
 import React, { useRef, useEffect, useCallback, useMemo } from 'react';
 import cloneDeep from 'lodash/cloneDeep';
 import { useDispatch } from 'react-redux';
-import { resolveEnvironmentInheritance } from '@usebruno/common/utils';
 import { sendNetworkRequest } from 'utils/network/index';
-import { findEnvironmentInCollection } from 'utils/collections';
+import { resolveActiveEnvironment } from 'utils/collections';
 import {
   responseReceived,
   appSetRuntimeVariable,
@@ -161,10 +160,7 @@ const AppView = ({ item, collection, code }) => {
 
   const environment = useMemo(
     () =>
-      resolveEnvironmentInheritance({
-        environments: collection.environments,
-        targetEnvironment: findEnvironmentInCollection(collection, collection.activeEnvironmentUid)
-      }),
+      resolveActiveEnvironment(collection),
     [collection]
   );
   const variables = useMemo(() => buildVariables(collection, item), [collection, item]);

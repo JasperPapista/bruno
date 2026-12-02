@@ -155,6 +155,17 @@ const buildEnvironmentNode = (collectionPath, relativePath, entry, uidFor) => {
   };
 };
 
+// The parent is the folder the file sits in. An `extends` line is dropped: a sub-environment
+// always builds on its parent, and its parent's own `extends` chain is resolved separately.
+const buildSubEnvironmentNode = (collectionPath, relativePath, entry, uidFor) => {
+  const data = { ...entry.data };
+  delete data.extends;
+  return {
+    ...buildEnvironmentNode(collectionPath, relativePath, { ...entry, data }, uidFor),
+    parentEnvironmentName: path.basename(path.dirname(relativePath))
+  };
+};
+
 const buildTree = (collectionPath, parserResults, options = {}) => {
   const uidOverrides = options.uidOverrides;
   const uidFor = options.uidFor || idForAbsolutePath;
@@ -165,7 +176,8 @@ const buildTree = (collectionPath, parserResults, options = {}) => {
     brunoConfig: null,
     root: null,
     items: [],
-    environments: []
+    environments: [],
+    subEnvironments: []
   };
 
   const folderRoots = new Map();
@@ -196,6 +208,8 @@ const buildTree = (collectionPath, parserResults, options = {}) => {
       folderRoots.set(path.dirname(relativePath), entry);
     } else if (cls.type === 'environment') {
       tree.environments.push(buildEnvironmentNode(collectionPath, relativePath, entry, uidFor));
+    } else if (cls.type === 'subEnvironment') {
+      tree.subEnvironments.push(buildSubEnvironmentNode(collectionPath, relativePath, entry, uidFor));
     } else {
       requests.push({ relativePath, entry });
     }

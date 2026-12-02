@@ -6,6 +6,7 @@ const { buildTree } = require('./tree-builder');
 const { defaultClassify, uidForSeed } = require('../../utils/mount');
 const { getWsClient } = require('../../ipc/network/ws-event-handlers');
 const { transientManager } = require('../transient');
+const { subEnvironmentSecretsName } = require('../../utils/environments');
 
 // cold start only — collection-watcher handles live changes and writes through to the cache
 
@@ -20,7 +21,7 @@ const getEnvSecretsStore = () => {
 
 const envHasSecrets = (env) => Array.isArray(env?.variables) && env.variables.some((v) => v.secret);
 
-const hydrateEnvironments = (collectionPath, environments) => {
+const hydrateEnvironments = (collectionPath, environments, { secretsNameOf = (env) => env.name } = {}) => {
   if (!Array.isArray(environments)) return;
   const { decryptStringSafe } = require('../../utils/encryption');
   for (const env of environments) {
@@ -30,7 +31,7 @@ const hydrateEnvironments = (collectionPath, environments) => {
     });
     if (!envHasSecrets(env)) continue;
     try {
-      const envSecrets = getEnvSecretsStore().getEnvSecrets(collectionPath, env);
+      const envSecrets = getEnvSecretsStore().getEnvSecrets(collectionPath, { name: secretsNameOf(env) });
       for (const secret of envSecrets || []) {
         const variable = env.variables.find((v) => v.name === secret.name && v.secret);
         if (variable && secret.value) {
@@ -58,6 +59,7 @@ const sendTree = async (collectionUid, collectionPath, tree, emit) => {
     }
   }
   hydrateEnvironments(collectionPath, tree.environments);
+  hydrateEnvironments(collectionPath, tree.subEnvironments, { secretsNameOf: subEnvironmentSecretsName });
   emit.tree(tree);
 };
 

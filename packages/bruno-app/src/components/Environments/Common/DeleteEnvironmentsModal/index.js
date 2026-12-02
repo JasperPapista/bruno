@@ -36,6 +36,7 @@ const DELETE_ENVIRONMENT_TYPE_CONFIG = {
  * @param {'collection'|'global'} props.environmentType
  * @param {Object[]} props.environments
  * @param {string} [props.activeEnvironmentUid]
+ * @param {number} [props.subEnvironmentCount] - Sub-environments deleted along with the environments
  * @param {(env: Object) => Promise} props.onDeleteEnvironment
  * @param {() => void} props.onClose
  */
@@ -43,6 +44,7 @@ const DeleteEnvironmentsModal = ({
   environmentType,
   environments,
   activeEnvironmentUid,
+  subEnvironmentCount = 0,
   onDeleteEnvironment,
   onClose
 }) => {
@@ -93,6 +95,15 @@ const DeleteEnvironmentsModal = ({
           dataTestId={`${testIdPrefix}-modal`}
         >
           <p>{getDescription(environments)}</p>
+
+          {subEnvironmentCount > 0 && (
+            <div className="env-delete-warning" data-testid={`${testIdPrefix}-sub-environments-warning`}>
+              <IconAlertTriangle size={16} strokeWidth={1.5} className="warning-icon" />
+              <span>
+                {subEnvironmentCount} {pluralizeWord('sub-environment', subEnvironmentCount)} will be deleted as well.
+              </span>
+            </div>
+          )}
 
           {activeEnv && (
             <div className="env-delete-warning" data-testid={`${testIdPrefix}-active-warning`}>

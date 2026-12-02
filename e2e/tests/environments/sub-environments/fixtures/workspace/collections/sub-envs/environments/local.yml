@@ -1,0 +1,8 @@
+name: local
+variables:
+  - name: host
+    value: http://localhost:8081
+  - name: baseUrl
+    value: http://localhost:3000
+  - name: username
+    value: guest

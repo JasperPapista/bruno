@@ -1,5 +1,5 @@
 import { collectionSchema, environmentSchema, itemSchema } from '@usebruno/schema';
-import { parseQueryParams, extractPromptVariables, getDataTypeFromValue, nextCopyName, resolveEnvironmentInheritance } from '@usebruno/common/utils';
+import { parseQueryParams, extractPromptVariables, getDataTypeFromValue, nextCopyName } from '@usebruno/common/utils';
 import { DEFAULT_HTTP_ITEM_SETTINGS } from '@usebruno/common';
 import { REQUEST_TYPES, DEFAULT_COLLECTION_FORMAT, VARIABLE_ADD_SCOPES } from 'utils/common/constants';
 import cloneDeep from 'lodash/cloneDeep';
@@ -17,6 +17,10 @@ import SaveFileErrorModal from 'components/Errors/SaveFileErrorModal/index';
 import {
   findCollectionByUid,
   findEnvironmentInCollection,
+  findEnvironmentOrSubEnvironment,
+  findSameNamedSubEnvironment,
+  findSubEnvironmentInCollection,
+  resolveActiveEnvironment,
   findItemInCollection,
   findParentItemInCollection,
   isItemAFolder,
@@ -41,6 +45,8 @@ import {
   createCollection as _createCollection,
   removeCollection as _removeCollection,
   selectEnvironment as _selectEnvironment,
+  selectSubEnvironment as _selectSubEnvironment,
+  saveSubEnvironment as _saveSubEnvironment,
   applyDefaultEnvironment as _applyDefaultEnvironment,
   sortCollections as _sortCollections,
   updateCollectionMountStatus,
@@ -459,10 +465,7 @@ export const sendCollectionOauth2Request = (collectionUid, itemUid) => (dispatch
     collectionCopy.globalEnvironmentVariables = globalEnvironmentVariables;
     collectionCopy.globalEnvironmentName = getGlobalEnvironmentName({ globalEnvironments, activeGlobalEnvironmentUid });
 
-    const environment = resolveEnvironmentInheritance({
-      environments: collectionCopy.environments,
-      targetEnvironment: findEnvironmentInCollection(collectionCopy, collection.activeEnvironmentUid)
-    });
+    const environment = resolveActiveEnvironment(collectionCopy);
 
     _sendCollectionOauth2Request(collectionCopy, environment, collectionCopy.runtimeVariables)
       .then((response) => {
@@ -504,10 +507,7 @@ export const wsConnectOnly = (item, collectionUid) => (dispatch, getState) => {
     collectionCopy.globalEnvironmentVariables = globalEnvironmentVariables;
     collectionCopy.globalEnvironmentName = getGlobalEnvironmentName({ globalEnvironments, activeGlobalEnvironmentUid });
 
-    const environment = resolveEnvironmentInheritance({
-      environments: collectionCopy.environments,
-      targetEnvironment: findEnvironmentInCollection(collectionCopy, collectionCopy.activeEnvironmentUid)
-    });
+    const environment = resolveActiveEnvironment(collectionCopy);
 
     // WS connect does not run user scripts — no baseline to clear.
 
@@ -640,10 +640,7 @@ export const sendRequest = (item, collectionUid) => (dispatch, getState) => {
       })
     );
 
-    const environment = resolveEnvironmentInheritance({
-      environments: collectionCopy.environments,
-      targetEnvironment: findEnvironmentInCollection(collectionCopy, collectionCopy.activeEnvironmentUid)
-    });
+    const environment = resolveActiveEnvironment(collectionCopy);
     const isGrpcRequest = itemCopy.type === 'grpc-request';
     const isWsRequest = itemCopy.type === 'ws-request';
     if (isGrpcRequest) {
@@ -764,10 +761,7 @@ export const runCollectionFolder
         return reject(new Error('Folder not found'));
       }
 
-      const environment = resolveEnvironmentInheritance({
-        environments: collectionCopy.environments,
-        targetEnvironment: findEnvironmentInCollection(collectionCopy, collectionCopy.activeEnvironmentUid)
-      });
+      const environment = resolveActiveEnvironment(collectionCopy);
 
       dispatch(
         resetRunResults({
@@ -1975,10 +1969,7 @@ export const loadGrpcMethodsFromReflection = (item, collectionUid, url) => async
     });
     collectionCopy.globalEnvironmentVariables = globalEnvironmentVariables;
     collectionCopy.globalEnvironmentName = getGlobalEnvironmentName({ globalEnvironments, activeGlobalEnvironmentUid });
-    const environment = resolveEnvironmentInheritance({
-      environments: collectionCopy.environments,
-      targetEnvironment: findEnvironmentInCollection(collectionCopy, collectionCopy.activeEnvironmentUid)
-    });
+    const environment = resolveActiveEnvironment(collectionCopy);
     const runtimeVariables = collectionCopy.runtimeVariables;
 
     try {
@@ -2025,10 +2016,7 @@ export const generateGrpcurlCommand = (item, collectionUid) => async (dispatch, 
     });
     collectionCopy.globalEnvironmentVariables = globalEnvironmentVariables;
     collectionCopy.globalEnvironmentName = getGlobalEnvironmentName({ globalEnvironments, activeGlobalEnvironmentUid });
-    const environment = resolveEnvironmentInheritance({
-      environments: collectionCopy.environments,
-      targetEnvironment: findEnvironmentInCollection(collectionCopy, collectionCopy.activeEnvironmentUid)
-    });
+    const environment = resolveActiveEnvironment(collectionCopy);
     const runtimeVariables = collectionCopy.runtimeVariables;
 
     const { ipcRenderer } = window;
@@ -2182,6 +2170,112 @@ export const deleteEnvironment = (environmentUid, collectionUid) => (dispatch, g
   });
 };
 
+export const saveSubEnvironment = (variables, subEnvironmentUid, collectionUid) => (dispatch, getState) => {
+  return new Promise((resolve, reject) => {
+    const state = getState();
+    const collection = findCollectionByUid(state.collections.collections, collectionUid);
+    if (!collection) {
+      return reject(new Error('Collection not found'));
+    }
+
+    const subEnvironment = findSubEnvironmentInCollection(collection, subEnvironmentUid);
+    if (!subEnvironment) {
+      return reject(new Error('Sub-environment not found'));
+    }
+
+    const invalidNames = getInvalidVariableNames(variables);
+    if (invalidNames.length > 0) {
+      return reject(new Error(invalidVariableNamesError(invalidNames)));
+    }
+
+    if (writesCollidingSecrets(variables, subEnvironment.variables)) {
+      return reject(new Error(DUPLICATE_SECRET_NAMES_ERROR));
+    }
+
+    const { ipcRenderer } = window;
+
+    environmentSchema
+      .validate({ ...cloneDeep(subEnvironment), variables })
+      .then((validatedSubEnvironment) =>
+        ipcRenderer.invoke('renderer:save-sub-environment', collection.pathname, subEnvironment.parentEnvironmentName, validatedSubEnvironment)
+      )
+      .then(() => {
+        dispatch(_saveSubEnvironment({ variables, subEnvironmentUid, collectionUid }));
+      })
+      .then(resolve)
+      .catch(reject);
+  });
+};
+
+/**
+ * Creates a sub-environment of the environment, holding `variables` (a clone passes its source's),
+ * and resolves to the name it got: a taken name gets a numbered variant.
+ */
+export const createSubEnvironment = (name, environmentUid, collectionUid, variables = []) => (dispatch, getState) => {
+  const state = getState();
+  const collection = findCollectionByUid(state.collections.collections, collectionUid);
+  if (!collection) {
+    return Promise.reject(new Error('Collection not found'));
+  }
+
+  const environment = findEnvironmentInCollection(collection, environmentUid);
+  if (!environment) {
+    return Promise.reject(new Error('Environment not found'));
+  }
+
+  const { ipcRenderer } = window;
+  return ipcRenderer.invoke(
+    'renderer:create-sub-environment',
+    collection.pathname,
+    environment.name,
+    sanitizeName(name),
+    cloneDeep(variables)
+  );
+};
+
+export const renameSubEnvironment = (newName, subEnvironmentUid, collectionUid) => (dispatch, getState) => {
+  const state = getState();
+  const collection = findCollectionByUid(state.collections.collections, collectionUid);
+  if (!collection) {
+    return Promise.reject(new Error('Collection not found'));
+  }
+
+  const subEnvironment = findSubEnvironmentInCollection(collection, subEnvironmentUid);
+  if (!subEnvironment) {
+    return Promise.reject(new Error('Sub-environment not found'));
+  }
+
+  const { ipcRenderer } = window;
+  return ipcRenderer.invoke(
+    'renderer:rename-sub-environment',
+    collection.pathname,
+    subEnvironment.parentEnvironmentName,
+    subEnvironment.name,
+    sanitizeName(newName)
+  );
+};
+
+export const deleteSubEnvironment = (subEnvironmentUid, collectionUid) => (dispatch, getState) => {
+  const state = getState();
+  const collection = findCollectionByUid(state.collections.collections, collectionUid);
+  if (!collection) {
+    return Promise.reject(new Error('Collection not found'));
+  }
+
+  const subEnvironment = findSubEnvironmentInCollection(collection, subEnvironmentUid);
+  if (!subEnvironment) {
+    return Promise.reject(new Error('Sub-environment not found'));
+  }
+
+  const { ipcRenderer } = window;
+  return ipcRenderer.invoke(
+    'renderer:delete-sub-environment',
+    collection.pathname,
+    subEnvironment.parentEnvironmentName,
+    subEnvironment.name
+  );
+};
+
 export const saveEnvironment = (variables, environmentUid, collectionUid) => (dispatch, getState) => {
   return new Promise((resolve, reject) => {
     const state = getState();
@@ -2193,6 +2287,10 @@ export const saveEnvironment = (variables, environmentUid, collectionUid) => (di
     const collectionCopy = cloneDeep(collection);
     const environment = findEnvironmentInCollection(collectionCopy, environmentUid);
     if (!environment) {
+      // Drafts, autosave and cmd+S hand sub-environment uids to this thunk too.
+      if (findSubEnvironmentInCollection(collection, environmentUid)) {
+        return dispatch(saveSubEnvironment(variables, environmentUid, collectionUid)).then(resolve).catch(reject);
+      }
       return reject(new Error('Environment not found'));
     }
 
@@ -2370,10 +2468,11 @@ const resolveOrCreateEnabledVariable = (variables, variableName, newValue, secre
 /** The environment and its variables, taken from the unsaved draft when one exists. */
 const getEnvironmentWithDraftVariables = (state, collection, environmentScope, environmentUid) => {
   const isGlobal = environmentScope === VARIABLE_ADD_SCOPES.GLOBAL;
-  const environments = isGlobal ? state.globalEnvironments.globalEnvironments : collection?.environments;
   const draft = isGlobal ? state.globalEnvironments.globalEnvironmentDraft : collection?.environmentsDraft;
 
-  const environment = find(environments, (env) => env.uid === environmentUid);
+  const environment = isGlobal
+    ? find(state.globalEnvironments.globalEnvironments, (env) => env.uid === environmentUid)
+    : collection && findEnvironmentOrSubEnvironment(collection, environmentUid);
   const hasDraft = draft?.environmentUid === environmentUid;
   return { environment, hasDraft, variables: hasDraft ? draft.variables : environment?.variables };
 };
@@ -2495,7 +2594,7 @@ export const updateVariableInScope = (variableName, newValue, scopeInfo, collect
 
       switch (type) {
         case 'environment': {
-          const environment = findEnvironmentInCollection(collection, data.environment?.uid);
+          const environment = findEnvironmentOrSubEnvironment(collection, data.environment?.uid);
 
           if (!environment) {
             return reject(new Error('Environment not found'));
@@ -2756,13 +2855,48 @@ export const selectEnvironment = (environmentUid, collectionUid) => (dispatch, g
         collectionPath: collection?.pathname,
         workspacePathname: activeWorkspace?.pathname || null,
         environmentPath: getCollectionEnvironmentPath(collection, environment),
-        selectedEnvironment: environment?.name || ''
+        selectedEnvironment: environment?.name || '',
+        // The reducer keeps a same-named sub-environment of the new environment selected.
+        selectedSubEnvironment: (environment && findSameNamedSubEnvironment(collection, environment)?.name) || ''
       }
     });
 
     dispatch(clearScriptVariableBaselines(collectionUid));
 
     dispatch(_selectEnvironment({ environmentUid, collectionUid }));
+    resolve();
+  });
+};
+
+export const selectSubEnvironment = (subEnvironmentUid, collectionUid) => (dispatch, getState) => {
+  return new Promise((resolve, reject) => {
+    const state = getState();
+    const collection = findCollectionByUid(state.collections.collections, collectionUid);
+    if (!collection) {
+      return reject(new Error('Collection not found'));
+    }
+
+    const environment = findEnvironmentInCollection(collection, collection.activeEnvironmentUid);
+    const subEnvironment = subEnvironmentUid ? find(collection.subEnvironments, (e) => e.uid === subEnvironmentUid) : null;
+    if (subEnvironmentUid && (!environment || subEnvironment?.parentEnvironmentName !== environment.name)) {
+      return reject(new Error('Sub-environment not found'));
+    }
+
+    const activeWorkspace = state.workspaces.workspaces.find((w) => w.uid === state.workspaces.activeWorkspaceUid);
+    const { ipcRenderer } = window;
+    ipcRenderer.invoke('renderer:update-ui-state-snapshot', {
+      type: 'COLLECTION_ENVIRONMENT',
+      data: {
+        collectionPath: collection.pathname,
+        workspacePathname: activeWorkspace?.pathname || null,
+        environmentPath: getCollectionEnvironmentPath(collection, environment),
+        selectedEnvironment: environment?.name || '',
+        selectedSubEnvironment: subEnvironment?.name || ''
+      }
+    });
+
+    dispatch(clearScriptVariableBaselines(collectionUid));
+    dispatch(_selectSubEnvironment({ subEnvironmentUid, collectionUid }));
     resolve();
   });
 };
@@ -3401,6 +3535,13 @@ export const hydrateCollectionWithUiStateSnapshot = (payload) => (dispatch, getS
 
       if (environment) {
         dispatch(_selectEnvironment({ environmentUid: environment?.uid, collectionUid }));
+
+        const subEnvironment = collectionSnapshotData.selectedSubEnvironment
+          && find(
+            collectionCopy.subEnvironments,
+            (e) => e.parentEnvironmentName === environment.name && e.name === collectionSnapshotData.selectedSubEnvironment
+          );
+        dispatch(_selectSubEnvironment({ subEnvironmentUid: subEnvironment?.uid ?? null, collectionUid }));
       } else if (collectionSnapshotData?.hasSnapshotEntry === false) {
         const defaultEnvironmentName = collectionCopy?.brunoConfig?.presets?.defaultEnvironment;
         if (defaultEnvironmentName && collectionUid) {

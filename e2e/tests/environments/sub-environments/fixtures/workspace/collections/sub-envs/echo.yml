@@ -1,0 +1,20 @@
+info:
+  name: echo
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: '{{host}}/api/echo/json'
+  body:
+    type: json
+    data: |-
+      {
+        "baseUrl": "{{baseUrl}}",
+        "username": "{{username}}",
+        "password": "{{password}}"
+      }
+  auth: none
+
+settings:
+  encodeUrl: true

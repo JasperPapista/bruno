@@ -59,6 +59,7 @@ const parseContent = (content, format, type, byteSize) => {
       if (isLargeBru) return parseLargeBru(content, format, type);
       return filestore.parseFolder(content, options);
     case 'environment':
+    case 'subEnvironment':
       return filestore.parseEnvironment(content, options);
     default:
       throw new Error(`Unknown type: ${type}`);

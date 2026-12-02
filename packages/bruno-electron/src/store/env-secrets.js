@@ -115,6 +115,41 @@ class EnvironmentSecretsStore {
     this.store.set('collections', collections);
   }
 
+  /**
+   * Moves the secrets of every sub-environment of `oldName` (stored as `<oldName>/<sub>`) to `newName`.
+   */
+  renameSubEnvironments(collectionPathname, oldName, newName) {
+    const normalizedPathname = posixifyPath(collectionPathname);
+    const collections = this.store.get('collections') || [];
+    const collection = _.find(collections, (c) => posixifyPath(c.path) === normalizedPathname);
+    if (!collection) {
+      return;
+    }
+
+    const oldPrefix = `${oldName}/`;
+    _.each(collection.environments, (e) => {
+      if (e.name.startsWith(oldPrefix)) {
+        e.name = `${newName}/${e.name.slice(oldPrefix.length)}`;
+      }
+    });
+    this.store.set('collections', collections);
+  }
+
+  /**
+   * Drops the secrets of every sub-environment of `environmentName`.
+   */
+  deleteSubEnvironments(collectionPathname, environmentName) {
+    const normalizedPathname = posixifyPath(collectionPathname);
+    const collections = this.store.get('collections') || [];
+    const collection = _.find(collections, (c) => posixifyPath(c.path) === normalizedPathname);
+    if (!collection) {
+      return;
+    }
+
+    _.remove(collection.environments, (e) => e.name.startsWith(`${environmentName}/`));
+    this.store.set('collections', collections);
+  }
+
   deleteEnvironment(collectionPathname, environmentName) {
     const normalizedPathname = posixifyPath(collectionPathname);
     const collections = this.store.get('collections') || [];

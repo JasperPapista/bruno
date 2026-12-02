@@ -2,6 +2,7 @@ import {
   getInheritableEnvironments,
   getInheritedEnvironments,
   resolveEnvironmentInheritance,
+  resolveSubEnvironment,
   validatedEnvironmentExtendsFrom
 } from './environment-inheritance';
 
@@ -866,5 +867,110 @@ describe('validatedEnvironmentExtendsFrom', () => {
 
   it('trims each name in a list', () => {
     expect(validatedEnvironmentExtendsFrom(['  base  ', 'staging'])).toEqual(['base', 'staging']);
+  });
+});
+
+describe('resolveSubEnvironment', () => {
+  const subEnvironment = (name: string, variables: ReturnType<typeof variable>[]) => ({ uid: `sub-${name}`, name, variables });
+
+  const valuesOf = (result: any) =>
+    Object.fromEntries(rowsOf(result).filter((v: any) => v.enabled).map((v: any) => [v.name, v.value]));
+
+  const local = environment({
+    name: 'local',
+    variables: [variable({ name: 'baseUrl', value: 'http://localhost:3000' }), variable({ name: 'username', value: 'guest' })]
+  });
+  const localAdmin = subEnvironment('admin', [variable({ name: 'username', value: 'admin' }), secret({ name: 'password', value: 'secret1' })]);
+  const prod = environment({ name: 'prod', variables: [variable({ name: 'baseUrl', value: 'https://api.example.com' })] });
+  const prodAdmin = subEnvironment('admin', [variable({ name: 'username', value: 'admin' }), secret({ name: 'password', value: 'secret2' })]);
+  const environments = [local, prod];
+
+  it('lets the sub-environment override the parent and falls back to the parent for the rest', () => {
+    const result = resolveSubEnvironment({ environments, targetEnvironment: local, subEnvironment: localAdmin });
+
+    expect(valuesOf(result)).toEqual({ baseUrl: 'http://localhost:3000', username: 'admin', password: 'secret1' });
+  });
+
+  it('keeps same-named sub-environments of different parents apart', () => {
+    const result = resolveSubEnvironment({ environments, targetEnvironment: prod, subEnvironment: prodAdmin });
+
+    expect(valuesOf(result)).toEqual({ baseUrl: 'https://api.example.com', username: 'admin', password: 'secret2' });
+  });
+
+  it('resolves the parent alone when no sub-environment is selected', () => {
+    const result = resolveSubEnvironment({ environments, targetEnvironment: local, subEnvironment: null });
+
+    expect(result).toEqual(resolveEnvironmentInheritance({ environments, targetEnvironment: local }));
+    expect(valuesOf(result)).toEqual({ baseUrl: 'http://localhost:3000', username: 'guest' });
+  });
+
+  it('keeps the parent\'s identity, so the environment name stays the parent\'s', () => {
+    const result = resolveSubEnvironment({ environments, targetEnvironment: local, subEnvironment: localAdmin });
+
+    expect(result).toMatchObject({ uid: 'uid-local', name: 'local' });
+    expect(result?.variables).toEqual(localAdmin.variables);
+  });
+
+  it('tags each inherited row with the environment it was defined in', () => {
+    const base = environment({ name: 'base', variables: [variable({ name: 'timeout', value: '30' })] });
+    const child = environment({ name: 'local', extends: 'base', variables: [variable({ name: 'baseUrl', value: 'http://localhost:3000' })] });
+
+    const result = resolveSubEnvironment({ environments: [base, child], targetEnvironment: child, subEnvironment: localAdmin });
+
+    expect(result?.inheritedVariables.map((v) => [v.name, v.inheritedFrom?.name])).toEqual([
+      ['timeout', 'base'],
+      ['baseUrl', 'local']
+    ]);
+  });
+
+  it('resolves the parent\'s extends chain before applying the sub-environment', () => {
+    const base = environment({ name: 'base', variables: [variable({ name: 'username', value: 'base-user' }), variable({ name: 'timeout', value: '30' })] });
+    const child = environment({ name: 'local', extends: 'base', variables: [variable({ name: 'timeout', value: '60' })] });
+
+    const result = resolveSubEnvironment({ environments: [base, child], targetEnvironment: child, subEnvironment: localAdmin });
+
+    expect(valuesOf(result)).toEqual({ timeout: '60', username: 'admin', password: 'secret1' });
+  });
+
+  it('overrides a parent row of the same name whether or not either one is secret', () => {
+    const parent = environment({ name: 'local', variables: [secret({ name: 'token', value: 'parent-secret' }), variable({ name: 'apiKey', value: 'parent-plain' })] });
+    const sub = subEnvironment('admin', [variable({ name: 'token', value: 'sub-plain' }), secret({ name: 'apiKey', value: 'sub-secret' })]);
+
+    const result = resolveSubEnvironment({ environments: [parent], targetEnvironment: parent, subEnvironment: sub });
+
+    expect(result?.inheritedVariables).toEqual([]);
+    expect(valuesOf(result)).toEqual({ token: 'sub-plain', apiKey: 'sub-secret' });
+  });
+
+  it('falls back to the parent for a row the sub-environment disables', () => {
+    const sub = subEnvironment('admin', [variable({ name: 'username', value: 'admin', enabled: false })]);
+
+    const result = resolveSubEnvironment({ environments, targetEnvironment: local, subEnvironment: sub });
+
+    expect(valuesOf(result)).toEqual({ baseUrl: 'http://localhost:3000', username: 'guest' });
+  });
+
+  it('does not inherit a row the parent disables', () => {
+    const parent = environment({ name: 'local', variables: [variable({ name: 'debug', value: 'true', enabled: false })] });
+
+    const result = resolveSubEnvironment({ environments: [parent], targetEnvironment: parent, subEnvironment: localAdmin });
+
+    expect(result?.inheritedVariables).toEqual([]);
+  });
+
+  it('merges into a single variables list, inherited rows first', () => {
+    const result = resolveSubEnvironment({ environments, targetEnvironment: local, subEnvironment: localAdmin, merge: true });
+
+    expect(result?.variables.map((v) => v.name)).toEqual(['baseUrl', 'username', 'password']);
+    expect(result).not.toHaveProperty('inheritedVariables');
+  });
+
+  it('reports a broken parent chain the same way environment inheritance does', () => {
+    const orphan = environment({ name: 'local', extends: 'missing', variables: [] });
+
+    const result = resolveSubEnvironment({ environments: [orphan], targetEnvironment: orphan, subEnvironment: localAdmin });
+
+    expect(result?.missingInheritedEnvironmentName).toBe('missing');
+    expect(result?.cyclicInheritancePath).toBeNull();
   });
 });

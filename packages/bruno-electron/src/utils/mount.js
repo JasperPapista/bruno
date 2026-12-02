@@ -107,11 +107,16 @@ const defaultClassify = (relativePath) => {
   if (COLLECTION_ROOT_BASENAMES.has(basename) && segments.length === 0) {
     return { format, type: 'collection' };
   }
+  if (segments[0] === ENVIRONMENTS_DIR) {
+    if (segments.length === 1) {
+      return { format, type: 'environment' };
+    }
+    // environments/<env>/<sub>.<ext> is a sub-environment of <env>; only one level is supported,
+    // and nothing under environments/ is ever a request.
+    return segments.length === 2 ? { format, type: 'subEnvironment' } : null;
+  }
   if (FOLDER_ROOT_BASENAMES.has(basename)) {
     return { format, type: 'folder' };
-  }
-  if (segments[0] === ENVIRONMENTS_DIR && segments.length === 1) {
-    return { format, type: 'environment' };
   }
   return { format, type: 'request' };
 };

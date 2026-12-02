@@ -22,8 +22,9 @@ import {
 import { hideMigrateToYmlModal } from 'providers/ReduxStore/slices/collection-migration';
 import {
   findCollectionByUid,
-  findEnvironmentInCollection,
+  findEnvironmentOrSubEnvironment,
   flattenItems,
+  getEnvironmentDisplayName,
   hasRequestChanges,
   isItemARequest
 } from 'utils/collections';
@@ -59,11 +60,11 @@ const collectCollectionDrafts = (collection) => {
 
   if (collection.environmentsDraft) {
     const { environmentUid, variables } = collection.environmentsDraft;
-    const environment = findEnvironmentInCollection(collection, environmentUid);
+    const environment = findEnvironmentOrSubEnvironment(collection, environmentUid);
     if (environment && variables) {
       drafts.push({
         type: 'collection-environment',
-        name: environment.name,
+        name: getEnvironmentDisplayName(environment),
         environmentUid,
         variables,
         collectionUid: collection.uid

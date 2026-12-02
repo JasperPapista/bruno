@@ -7,6 +7,7 @@ import {
   WORKSPACE_TAB_TYPES
 } from 'utils/snapshot';
 import { normalizePath } from 'utils/common/path';
+import { findActiveSubEnvironment } from 'utils/collections';
 import { API_SPEC_TAB_TYPE } from 'utils/api-specs';
 
 const { ipcRenderer } = window;
@@ -250,6 +251,9 @@ export const serializeSnapshot = async (state, options = {}) => {
     const selectedEnvironmentName = shouldPreserveExistingEnvironment
       ? existingSelectedEnvironment
       : selectedEnvironmentFromRedux;
+    const selectedSubEnvironmentName = shouldPreserveExistingEnvironment
+      ? existingCollection?.selectedSubEnvironment || ''
+      : findActiveSubEnvironment(collection, selectedEnvironment)?.name || '';
 
     snapshot.collections.push({
       pathname: collection.pathname,
@@ -260,6 +264,7 @@ export const serializeSnapshot = async (state, options = {}) => {
       },
       environmentPath,
       selectedEnvironment: selectedEnvironmentName,
+      selectedSubEnvironment: selectedSubEnvironmentName,
       isOpen: !collection.collapsed,
       isMounted: collection.mountStatus === 'mounted',
       activeTab: serializeActiveTab(activeTabInCollection, collection),

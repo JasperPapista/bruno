@@ -59,4 +59,29 @@ describe('EnvironmentSecretsStore', () => {
     expect(after[0].value).not.toBe(first.value);
     expect(decryptStringSafe(after[0].value).value).toBe('second');
   });
+
+  describe('sub-environment secrets', () => {
+    const secretFor = (name) => ({ name, variables: [{ name: 'password', value: name, enabled: true, secret: true }] });
+    const namesStored = () => secretsStore.store.get('collections')[0].environments.map((e) => e.name).sort();
+
+    beforeEach(() => {
+      ['local', 'local/admin', 'local/user-x', 'localhost/admin', 'prod/admin'].forEach((name) =>
+        secretsStore.storeEnvSecrets(collectionPath, secretFor(name))
+      );
+    });
+
+    it('moves only the sub-environments of the renamed environment', () => {
+      secretsStore.renameSubEnvironments(collectionPath, 'local', 'dev');
+
+      expect(namesStored()).toEqual(['dev/admin', 'dev/user-x', 'local', 'localhost/admin', 'prod/admin']);
+      const [moved] = secretsStore.getEnvSecrets(collectionPath, { name: 'dev/admin' });
+      expect(decryptStringSafe(moved.value).value).toBe('local/admin');
+    });
+
+    it('drops only the sub-environments of the deleted environment', () => {
+      secretsStore.deleteSubEnvironments(collectionPath, 'local');
+
+      expect(namesStored()).toEqual(['local', 'localhost/admin', 'prod/admin']);
+    });
+  });
 });

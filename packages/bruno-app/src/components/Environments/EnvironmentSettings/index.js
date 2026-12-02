@@ -12,6 +12,7 @@ const EnvironmentSettings = ({ collection }) => {
 
   const activeTabUid = useSelector((state) => state.tabs.activeTabUid);
   const persistedEnvUid = useSelector((state) => state.tabs.tabs.find((t) => t.uid === activeTabUid)?.tabState?.envUid);
+  const persistedSubEnvUid = useSelector((state) => state.tabs.tabs.find((t) => t.uid === activeTabUid)?.tabState?.subEnvUid);
 
   // Remember which environment the user last viewed in this tab (via tabState) so navigating away and back preserves it.
   const selectedEnvironment = useMemo(() => {
@@ -28,6 +29,21 @@ const EnvironmentSettings = ({ collection }) => {
     dispatch(updateTabState({ uid: activeTabUid, tabState: { envUid: env.uid } }));
   };
 
+  // The open sub-environment belongs to the selected environment; one left over from another is ignored.
+  const openSubEnvironment = useMemo(
+    () =>
+      (selectedEnvironment
+        && collection?.subEnvironments?.find(
+          (e) => e.uid === persistedSubEnvUid && e.parentEnvironmentName === selectedEnvironment.name
+        )) || null,
+    [collection?.subEnvironments, persistedSubEnvUid, selectedEnvironment]
+  );
+
+  const setOpenSubEnvironment = (subEnvironment) => {
+    if (!activeTabUid) return;
+    dispatch(updateTabState({ uid: activeTabUid, tabState: { subEnvUid: subEnvironment?.uid ?? null } }));
+  };
+
   const [showExportModal, setShowExportModal] = useState(false);
 
   return (
@@ -37,6 +53,8 @@ const EnvironmentSettings = ({ collection }) => {
         activeEnvironmentUid={collection?.activeEnvironmentUid}
         selectedEnvironment={selectedEnvironment}
         setSelectedEnvironment={setSelectedEnvironment}
+        openSubEnvironment={openSubEnvironment}
+        setOpenSubEnvironment={setOpenSubEnvironment}
         isModified={isModified}
         setIsModified={setIsModified}
         collection={collection}

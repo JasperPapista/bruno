@@ -304,3 +304,44 @@ describe('serializeSnapshot collection environment preservation', () => {
     });
   });
 });
+
+describe('serializeSnapshot sub-environment selection', () => {
+  const LOCAL_PATH = '/tmp/workspace/collections/api/environments/local.yml';
+  const hydratedCollection = (activeSubEnvironmentUid) => ({
+    mountStatus: 'mounted',
+    activeEnvironmentUid: 'env-local',
+    activeSubEnvironmentUid,
+    environments: [{ uid: 'env-local', name: 'local', pathname: LOCAL_PATH }],
+    subEnvironments: [
+      { uid: 'sub-local-admin', name: 'admin', parentEnvironmentName: 'local', variables: [] },
+      { uid: 'sub-prod-admin', name: 'admin', parentEnvironmentName: 'prod', variables: [] }
+    ]
+  });
+
+  it('remembers the selected sub-environment by name', async () => {
+    const snapshot = await serializeSnapshot(makeState(hydratedCollection('sub-local-admin')), {
+      getExistingSnapshot: async () => makeExistingSnapshot()
+    });
+
+    expect(snapshot.collections[0]).toMatchObject({ selectedEnvironment: 'local', selectedSubEnvironment: 'admin' });
+  });
+
+  it('writes no sub-environment when none, or one of another environment, is selected', async () => {
+    for (const activeSubEnvironmentUid of [null, 'sub-prod-admin']) {
+      const snapshot = await serializeSnapshot(makeState(hydratedCollection(activeSubEnvironmentUid)), {
+        getExistingSnapshot: async () => makeExistingSnapshot()
+      });
+
+      expect(snapshot.collections[0].selectedSubEnvironment).toBe('');
+    }
+  });
+
+  it('keeps the stored sub-environment while the collection\'s environments are not loaded yet', async () => {
+    const existing = makeExistingSnapshot();
+    existing.collections[0].selectedSubEnvironment = 'admin';
+
+    const snapshot = await serializeSnapshot(makeState(), { getExistingSnapshot: async () => existing });
+
+    expect(snapshot.collections[0]).toMatchObject({ selectedEnvironment: 'local', selectedSubEnvironment: 'admin' });
+  });
+});

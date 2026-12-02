@@ -22,6 +22,11 @@ const StyledWrapper = styled.div`
       margin: 0;
     }
 
+    .parent-environment-name {
+      font-weight: normal;
+      color: ${(props) => props.theme.colors.text.muted};
+    }
+
     .title-container {
       display: flex;
       align-items: center;

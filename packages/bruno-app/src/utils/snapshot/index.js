@@ -69,6 +69,7 @@ export const SAVE_TRIGGERS = new Map([
   ['tabs/updateRequestBodyScrollPosition', null],
   ['workspaces/setActiveWorkspace', null],
   ['collections/selectEnvironment', null],
+  ['collections/selectSubEnvironment', null],
   ['collections/sortCollections', null],
   ['collections/updateCollectionMountStatus', null],
   ['collections/toggleCollection', null],
@@ -146,6 +147,7 @@ const normalizeCollectionSnapshotEntry = (pathname, entry = {}, tabsEntry = {}) 
     },
     environmentPath: typeof entry.environmentPath === 'string' ? entry.environmentPath : collectionEnvironmentPath,
     selectedEnvironment: typeof entry.selectedEnvironment === 'string' ? entry.selectedEnvironment : '',
+    selectedSubEnvironment: typeof entry.selectedSubEnvironment === 'string' ? entry.selectedSubEnvironment : '',
     isOpen: typeof entry.isOpen === 'boolean' ? entry.isOpen : false,
     isMounted: typeof entry.isMounted === 'boolean' ? entry.isMounted : false,
     activeTab: tabsEntry.activeTab ?? entry.activeTab ?? null,
@@ -207,6 +209,7 @@ export const hydrateSnapshotLookups = (snapshot = {}) => {
         environment: collection.environment,
         environmentPath: collection.environmentPath,
         selectedEnvironment: collection.selectedEnvironment,
+        selectedSubEnvironment: collection.selectedSubEnvironment,
         isOpen: collection.isOpen,
         isMounted: collection.isMounted
       };

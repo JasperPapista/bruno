@@ -8,6 +8,12 @@ const StyledWrapper = styled.div`
     min-height: 0;
   }
 
+  .variable-source {
+    margin-left: 0.375rem;
+    font-size: 0.6875rem;
+    color: ${(props) => props.theme.colors.text.muted};
+  }
+
   .table-container tbody tr:hover .row-action-btn {
     opacity: 1;
     pointer-events: auto;

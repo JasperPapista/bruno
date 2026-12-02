@@ -6,7 +6,7 @@ import partition from 'lodash/partition';
 import sortBy from 'lodash/sortBy';
 import { useSelector } from 'react-redux';
 import { useDispatch } from 'react-redux';
-import { findCollectionByUid, flattenItems, isItemARequest, hasRequestChanges, findEnvironmentInCollection } from 'utils/collections';
+import { findCollectionByUid, flattenItems, isItemARequest, hasRequestChanges, findEnvironmentOrSubEnvironment, getEnvironmentDisplayName } from 'utils/collections';
 import { pluralizeWord } from 'utils/common';
 import { getInvalidVariableNames } from 'utils/common/variables';
 import { isEnvironmentValidationError } from 'utils/environments';
@@ -66,11 +66,11 @@ const SaveRequestsModal = ({ onClose, forceCloseTabs = false, tabUidsToClose = [
         // Check for collection environment draft
         if (collection.environmentsDraft && (!forceCloseTabs || tabsByCollection[collectionUid].some((t) => t.type === 'environment-settings'))) {
           const { environmentUid, variables } = collection.environmentsDraft;
-          const environment = findEnvironmentInCollection(collection, environmentUid);
+          const environment = findEnvironmentOrSubEnvironment(collection, environmentUid);
           if (environment && variables) {
             environmentDrafts.push({
               type: 'collection-environment',
-              name: environment.name,
+              name: getEnvironmentDisplayName(environment),
               environmentUid,
               variables,
               collectionUid: collectionUid,

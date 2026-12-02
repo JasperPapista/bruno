@@ -13,6 +13,7 @@ import {
   findEnvironmentInCollection,
   findItemInCollection,
   findItemInCollectionByPathname,
+  findSameNamedSubEnvironment,
   isItemAFolder,
   isItemARequest
 } from 'utils/collections';
@@ -441,6 +442,15 @@ export const collectionsSlice = createSlice({
         }
       }
     },
+    saveSubEnvironment: (state, action) => {
+      const { variables, subEnvironmentUid, collectionUid } = action.payload;
+      const collection = findCollectionByUid(state.collections, collectionUid);
+      const subEnvironment = collection && find(collection.subEnvironments, (e) => e.uid === subEnvironmentUid);
+
+      if (subEnvironment) {
+        subEnvironment.variables = variables;
+      }
+    },
     selectEnvironment: (state, action) => {
       const { environmentUid, collectionUid } = action.payload;
       const collection = findCollectionByUid(state.collections, collectionUid);
@@ -451,13 +461,31 @@ export const collectionsSlice = createSlice({
 
           if (environment) {
             collection.activeEnvironmentUid = environmentUid;
+            collection.activeSubEnvironmentUid = findSameNamedSubEnvironment(collection, environment)?.uid ?? null;
           }
         } else {
           collection.activeEnvironmentUid = null;
+          collection.activeSubEnvironmentUid = null;
         }
         // Any explicit selection (including "No Environment") cancels a pending default
         // so a late-loading environment file can't re-apply the default over this choice.
         collection.pendingDefaultEnvironment = null;
+      }
+    },
+    selectSubEnvironment: (state, action) => {
+      const { subEnvironmentUid, collectionUid } = action.payload;
+      const collection = findCollectionByUid(state.collections, collectionUid);
+      if (!collection) return;
+
+      if (!subEnvironmentUid) {
+        collection.activeSubEnvironmentUid = null;
+        return;
+      }
+
+      const environment = findEnvironmentInCollection(collection, collection.activeEnvironmentUid);
+      const subEnvironment = find(collection.subEnvironments, (e) => e.uid === subEnvironmentUid);
+      if (environment && subEnvironment?.parentEnvironmentName === environment.name) {
+        collection.activeSubEnvironmentUid = subEnvironmentUid;
       }
     },
     applyDefaultEnvironment: (state, action) => {
@@ -3396,6 +3424,38 @@ export const collectionsSlice = createSlice({
         }
       }
     },
+    collectionAddSubEnvFileEvent: (state, action) => {
+      const { data: subEnvironment, meta } = action.payload;
+      const collection = findCollectionByUid(state.collections, meta.collectionUid);
+      if (!collection) return;
+
+      collection.subEnvironments = collection.subEnvironments || [];
+      const existingSubEnvironment = collection.subEnvironments.find((e) => e.uid === subEnvironment.uid);
+
+      if (existingSubEnvironment) {
+        Object.assign(existingSubEnvironment, {
+          ...subEnvironment,
+          // One file was reloaded. Copy saved row ids onto the new rows in the same position.
+          variables: preserveVariableUids(existingSubEnvironment.variables, subEnvironment.variables)
+        });
+      } else {
+        collection.subEnvironments.push(subEnvironment);
+        collection.subEnvironments.sort((a, b) => a.name.localeCompare(b.name));
+      }
+    },
+    collectionUnlinkSubEnvFileEvent: (state, action) => {
+      const { data: subEnvironment, meta } = action.payload;
+      const collection = findCollectionByUid(state.collections, meta.collectionUid);
+      if (!collection) return;
+
+      collection.subEnvironments = filter(collection.subEnvironments, (e) => e.uid !== subEnvironment.uid);
+      if (collection.activeSubEnvironmentUid === subEnvironment.uid) {
+        collection.activeSubEnvironmentUid = null;
+      }
+      if (collection.environmentsDraft?.environmentUid === subEnvironment.uid) {
+        collection.environmentsDraft = null;
+      }
+    },
     collectionRenamedEvent: (state, action) => {
       const { collectionPathname, newName } = action.payload;
       const collection = findCollectionByPathname(state.collections, collectionPathname);
@@ -3827,6 +3887,7 @@ export const collectionsSlice = createSlice({
 
       collection.items = mergeTreeItems(collection.items, tree?.items || []);
       collection.environments = tree?.environments || [];
+      collection.subEnvironments = tree?.subEnvironments || [];
       if (tree?.root !== undefined) {
         collection.root = tree.root;
       }
@@ -4341,6 +4402,8 @@ export const {
   collectionUnlinkEnvFileEvent,
   saveEnvironment,
   selectEnvironment,
+  selectSubEnvironment,
+  saveSubEnvironment,
   applyDefaultEnvironment,
   updateEnvironmentColor,
   saveEnvironmentExtends,
@@ -4467,6 +4530,8 @@ export const {
   collectionUnlinkFileEvent,
   collectionUnlinkDirectoryEvent,
   collectionAddEnvFileEvent,
+  collectionAddSubEnvFileEvent,
+  collectionUnlinkSubEnvFileEvent,
   collectionRenamedEvent,
   resetRunResults,
   initRunRequestEvent,

@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import get from 'lodash/get';
-import filter from 'lodash/filter';
 import { IconBolt, IconDatabase } from '@tabler/icons';
 import { useDispatch, useSelector } from 'react-redux';
-import { findEnvironmentInCollection } from 'utils/collections';
+import { findActiveSubEnvironment, findEnvironmentInCollection, resolveActiveEnvironment } from 'utils/collections';
 import { updateTableColumnWidths } from 'providers/ReduxStore/slices/tabs';
 import { usePersistedState } from 'hooks/usePersistedState';
 import { usePersistenceScope } from 'hooks/usePersistedState/PersistedScopeProvider';
@@ -12,7 +10,7 @@ import VariablesTable from './VariablesTable';
 import VariablesSection from './VariablesSection';
 import VariableDetailsDrawer from './VariableDetailsDrawer';
 import { DEFAULT_DRAWER_WIDTH, DRAWER_MAX_RATIO, MIN_DRAWER_WIDTH } from './constants';
-import { clearEnvironmentBoundPersistence, isObjectOrArray, secretRevealKey } from './utils';
+import { clearEnvironmentBoundPersistence, getEffectiveVariables, isObjectOrArray, secretRevealKey } from './utils';
 import { useVariablesScroll } from './hooks/useVariablesScroll';
 import StyledWrapper from './StyledWrapper';
 
@@ -45,7 +43,10 @@ const VariablesEditor = ({ collection }) => {
     default: DEFAULT_DRAWER_WIDTH
   });
 
-  const activeEnvironmentUid = collection.activeEnvironmentUid ?? null;
+  const environment = findEnvironmentInCollection(collection, collection.activeEnvironmentUid);
+  const subEnvironment = findActiveSubEnvironment(collection, environment);
+  // Values differ per sub-environment, so view state tied to values is keyed by it when one is active.
+  const activeEnvironmentUid = subEnvironment?.uid ?? collection.activeEnvironmentUid ?? null;
 
   useEffect(() => {
     const prev = prevEnvironmentUidRef.current;
@@ -73,19 +74,19 @@ const VariablesEditor = ({ collection }) => {
       .toSorted((a, b) => a.name.localeCompare(b.name));
   }, [collection.runtimeVariables]);
 
-  const environment = findEnvironmentInCollection(collection, activeEnvironmentUid);
   const envRows = useMemo(() => {
     if (!environment) return [];
-    const envVars = get(environment, 'variables', []);
-    return filter(envVars, (variable) => variable.enabled)
+    const { variables } = resolveActiveEnvironment(collection, { merge: true });
+    return getEffectiveVariables(variables)
       .map((variable) => ({
         uid: variable.uid,
         name: variable.name,
         value: variable.value,
-        secret: !!variable.secret
+        secret: !!variable.secret,
+        inheritedFrom: variable.inheritedFrom
       }))
       .toSorted((a, b) => a.name.localeCompare(b.name));
-  }, [environment]);
+  }, [collection, environment]);
 
   useEffect(() => {
     const node = wrapperRef.current;
@@ -229,7 +230,7 @@ const VariablesEditor = ({ collection }) => {
             icon={IconDatabase}
             title="Environment Variables"
             count={envRows.length}
-            subtitle={environment?.name}
+            subtitle={subEnvironment ? `${environment.name} › ${subEnvironment.name}` : environment?.name}
             expanded={isSectionExpanded('environment')}
             onToggle={() => toggleSection('environment')}
             testId="variables-env-section"

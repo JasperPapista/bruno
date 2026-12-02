@@ -3,13 +3,12 @@ import classnames from 'classnames';
 import cloneDeep from 'lodash/cloneDeep';
 import get from 'lodash/get';
 import { useDispatch, useSelector } from 'react-redux';
-import { resolveEnvironmentInheritance } from '@usebruno/common/utils';
 import { sendNetworkRequest } from 'utils/network/index';
 import {
-  findEnvironmentInCollection,
   findItemInCollectionByPathname,
   flattenItems,
-  isItemARequest
+  isItemARequest,
+  resolveActiveEnvironment
 } from 'utils/collections';
 import { uuid } from 'utils/common';
 import {
@@ -194,10 +193,7 @@ const CollectionApp = ({ item, collection }) => {
 
   const environment = useMemo(
     () =>
-      resolveEnvironmentInheritance({
-        environments: collection.environments,
-        targetEnvironment: findEnvironmentInCollection(collection, collection.activeEnvironmentUid)
-      }),
+      resolveActiveEnvironment(collection),
     [collection]
   );
   const variables = useMemo(() => buildVariables(collection), [collection]);

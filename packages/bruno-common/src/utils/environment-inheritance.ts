@@ -204,3 +204,64 @@ export const resolveEnvironmentInheritance = <
     cyclicInheritancePath
   } as ResolvedEnvironment<E, Merge>;
 };
+
+export interface SubEnvironment<V extends InheritableVariable = InheritableVariable> {
+  uid: string;
+  name: string;
+  variables: V[];
+}
+
+/**
+ * Resolves an environment with one of its sub-environments applied on top. The parent's `extends`
+ * chain is resolved first; then every name the sub-environment enables replaces the parent's rows of
+ * that name, secret or not, since a sub-environment overrides its parent outright. The parent's
+ * surviving rows come back as inherited rows, tagged with where they were defined.
+ *
+ * The result keeps the parent's identity (uid, name, color, `extends`): the environment name scripts
+ * and requests see is still the parent's. Its own `variables` are the sub-environment's. Without a
+ * sub-environment this is `resolveEnvironmentInheritance`.
+ */
+export const resolveSubEnvironment = <E extends ExtendableEnvironment, Merge extends boolean = false>({
+  environments,
+  targetEnvironment,
+  subEnvironment,
+  merge
+}: {
+  environments: E[];
+  targetEnvironment: E | undefined;
+  subEnvironment?: SubEnvironment<E['variables'][number]> | null;
+  merge?: Merge;
+}): ResolvedEnvironment<E, Merge> | undefined => {
+  if (!targetEnvironment || !subEnvironment) {
+    return resolveEnvironmentInheritance({ environments, targetEnvironment, merge });
+  }
+
+  const resolvedParent = resolveEnvironmentInheritance({ environments, targetEnvironment, merge: true });
+  const parentOrigin = { name: targetEnvironment.name, uid: targetEnvironment.uid };
+  const ownVariables = subEnvironment.variables ?? [];
+  const overriddenNames = new Set(ownVariables.filter((v) => v.enabled).map((v) => v.name));
+
+  const inheritedVariables = (resolvedParent?.variables ?? [])
+    .filter((v) => v.enabled && !overriddenNames.has(v.name))
+    .map((v) => (v.inheritedFrom ? v : { ...v, inheritedFrom: parentOrigin })) as E['variables'];
+
+  const unresolvedInheritance = {
+    missingInheritedEnvironmentName: resolvedParent?.missingInheritedEnvironmentName ?? null,
+    cyclicInheritancePath: resolvedParent?.cyclicInheritancePath ?? null
+  };
+
+  if (merge) {
+    return {
+      ...targetEnvironment,
+      variables: [...inheritedVariables, ...ownVariables],
+      ...unresolvedInheritance
+    } as ResolvedEnvironment<E, Merge>;
+  }
+
+  return {
+    ...targetEnvironment,
+    variables: ownVariables,
+    inheritedVariables,
+    ...unresolvedInheritance
+  } as ResolvedEnvironment<E, Merge>;
+};

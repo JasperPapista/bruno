@@ -29,6 +29,7 @@ export * from './collection/settings';
 
 // environment
 export * from './environment/selector';
+export * from './environment/sub-environment';
 export * from './environment/settings';
 export * from './environment/variables';
 

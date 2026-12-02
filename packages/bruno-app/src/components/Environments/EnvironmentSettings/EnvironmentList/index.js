@@ -4,6 +4,7 @@ import useOnClickOutside from 'hooks/useOnClickOutside';
 import useDebounce from 'hooks/useDebounce';
 import { EnvironmentSelectionProvider } from 'hooks/useEnvironmentSelection';
 import EnvironmentDetails from './EnvironmentDetails';
+import SubEnvironmentList from './SubEnvironmentList';
 import { IconDownload, IconUpload, IconSearch, IconPlus, IconCheck, IconX, IconFileAlert } from '@tabler/icons';
 import Button from 'ui/Button';
 import StyledWrapper from './StyledWrapper';
@@ -46,6 +47,8 @@ const EnvironmentList = ({
   activeEnvironmentUid,
   selectedEnvironment,
   setSelectedEnvironment,
+  openSubEnvironment,
+  setOpenSubEnvironment,
   isModified,
   setIsModified,
   collection,
@@ -177,12 +180,27 @@ const EnvironmentList = ({
     }
     if (!isModified) {
       setSelectedEnvironment(env);
+      setOpenSubEnvironment(null);
       setActiveView('environment');
       setEnvironmentsExpanded(true);
     } else {
       setSwitchEnvConfirmClose(true);
     }
   };
+
+  const handleSubEnvironmentClick = useCallback((subEnvironment) => {
+    if ((activeView === 'dotenv' && isDotEnvModified) || isModified) {
+      setSwitchEnvConfirmClose(true);
+      return;
+    }
+    const parentEnvironment = environments?.find((env) => env.name === subEnvironment.parentEnvironmentName);
+    if (parentEnvironment) {
+      setSelectedEnvironment(parentEnvironment);
+    }
+    setOpenSubEnvironment(subEnvironment);
+    setActiveView('environment');
+    setEnvironmentsExpanded(true);
+  }, [activeView, isDotEnvModified, isModified, environments, setSelectedEnvironment, setOpenSubEnvironment]);
 
   const handleDotEnvClick = (filename) => {
     if (isModified) {
@@ -503,7 +521,10 @@ const EnvironmentList = ({
     setDotEnvViewMode(mode);
   };
 
-  const activeEnvUid = activeView === 'environment' ? selectedEnvironment?.uid : undefined;
+  const isSubEnvironmentView = activeView === 'environment' && Boolean(openSubEnvironment);
+  const isEnvironmentView = activeView === 'environment' && !openSubEnvironment;
+
+  const activeEnvUid = isEnvironmentView ? selectedEnvironment?.uid : undefined;
 
   const trimmedSearchText = searchText.trim();
 
@@ -615,6 +636,26 @@ const EnvironmentList = ({
             collection={collection}
           />
         </DotEnvFileDetails>
+      );
+    }
+
+    if (isSubEnvironmentView && selectedEnvironment) {
+      return (
+        <EnvironmentSelectionProvider environments={environments} onSelect={handleEnvironmentClick}>
+          <EnvironmentDetails
+            key={openSubEnvironment.uid}
+            environment={openSubEnvironment}
+            parentEnvironment={selectedEnvironment}
+            setIsModified={setIsModified}
+            collection={collection}
+            searchQuery={envSearchQuery}
+            setSearchQuery={setEnvSearchQuery}
+            isSearchExpanded={isEnvSearchExpanded}
+            setIsSearchExpanded={setIsEnvSearchExpanded}
+            debouncedSearchQuery={debouncedEnvSearchQuery}
+            searchInputRef={envSearchInputRef}
+          />
+        </EnvironmentSelectionProvider>
       );
     }
 
@@ -781,93 +822,101 @@ const EnvironmentList = ({
                 {filteredEnvironments.map((env) => {
                   const isEnvSelected = selection.isEnvSelected(env.uid);
                   const isEnvMultiSelected = isEnvSelected && selection.selectedEnvUids.length > 1;
-                  const isEnvOpen = activeView === 'environment' && selectedEnvironment?.uid === env.uid;
+                  const isEnvOpen = isEnvironmentView && selectedEnvironment?.uid === env.uid;
                   return (
-                    <div
-                      key={env.uid}
-                      id={env.uid}
-                      data-testid="collection-env-list-item"
-                      role="option"
-                      aria-selected={isEnvSelected}
-                      aria-current={isEnvOpen ? 'true' : undefined}
-                      className={classnames('environment-item', {
-                        'active': isEnvOpen,
-                        'renaming': renamingEnvUid === env.uid,
-                        'activated': activeEnvironmentUid === env.uid,
-                        'is-selected': isEnvSelected
-                      })}
-                      onClick={(e) => renamingEnvUid !== env.uid && selection.handleRowInteraction(e, env)}
-                      onContextMenu={(e) => renamingEnvUid !== env.uid && actions.handleRowContextMenu(e, env)}
-                      onDoubleClick={() => handleEnvironmentDoubleClick(env)}
-                    >
-                      {renamingEnvUid === env.uid ? (
-                        <div className="rename-container" ref={renameContainerRef} onDoubleClick={(e) => e.stopPropagation()}>
-                          <input
-                            ref={inputRef}
-                            type="text"
-                            className="environment-name-input"
-                            data-testid="env-rename-name-input"
-                            value={newEnvName}
-                            onChange={handleEnvNameChange}
-                            onKeyDown={handleEnvNameKeyDown}
-                            autoComplete="off"
-                            autoCorrect="off"
-                            autoCapitalize="off"
-                            spellCheck="false"
-                          />
-                          <div className="inline-actions">
-                            <button
-                              className="inline-action-btn save"
-                              onClick={handleSaveRename}
-                              onMouseDown={(e) => e.preventDefault()}
-                              title="Save"
-                            >
-                              <IconCheck size={14} strokeWidth={2} />
-                            </button>
-                            <button
-                              className="inline-action-btn cancel"
-                              onClick={handleCancelRename}
-                              onMouseDown={(e) => e.preventDefault()}
-                              title="Cancel"
-                            >
-                              <IconX size={14} strokeWidth={2} />
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <ColorBadge color={env.color} size={8} />
-                          <span className="environment-name" data-testid="collection-env-name">{env.name}</span>
-                          <div className="environment-actions">
-                            {!isEnvMultiSelected && (
-                              <RowActionsMenu
-                                onExport={() => actions.openExportModal(env)}
-                                onSelectAll={selection.selectAllEnvs}
-                                isAllSelected={selection.isAllSelected}
-                                onRename={() => handleEnvironmentDoubleClick(env)}
-                                onDuplicate={() => actions.openCopyModal(env)}
-                                onDelete={() => actions.openDeleteModal(env)}
-                                onOpenChange={(open) => actions.handleRowMenuOpenChange(env, open)}
-                              />
-                            )}
-                            {activeEnvironmentUid === env.uid ? (
-                              <div className="activated-checkmark" title="Active environment">
-                                <IconCheck size={16} strokeWidth={2} />
-                              </div>
-                            ) : (
+                    <React.Fragment key={env.uid}>
+                      <div
+                        id={env.uid}
+                        data-testid="collection-env-list-item"
+                        role="option"
+                        aria-selected={isEnvSelected}
+                        aria-current={isEnvOpen ? 'true' : undefined}
+                        className={classnames('environment-item', {
+                          'active': isEnvOpen,
+                          'renaming': renamingEnvUid === env.uid,
+                          'activated': activeEnvironmentUid === env.uid,
+                          'is-selected': isEnvSelected
+                        })}
+                        onClick={(e) => renamingEnvUid !== env.uid && selection.handleRowInteraction(e, env)}
+                        onContextMenu={(e) => renamingEnvUid !== env.uid && actions.handleRowContextMenu(e, env)}
+                        onDoubleClick={() => handleEnvironmentDoubleClick(env)}
+                      >
+                        {renamingEnvUid === env.uid ? (
+                          <div className="rename-container" ref={renameContainerRef} onDoubleClick={(e) => e.stopPropagation()}>
+                            <input
+                              ref={inputRef}
+                              type="text"
+                              className="environment-name-input"
+                              data-testid="env-rename-name-input"
+                              value={newEnvName}
+                              onChange={handleEnvNameChange}
+                              onKeyDown={handleEnvNameKeyDown}
+                              autoComplete="off"
+                              autoCorrect="off"
+                              autoCapitalize="off"
+                              spellCheck="false"
+                            />
+                            <div className="inline-actions">
                               <button
-                                className="activate-btn"
-                                onClick={(e) => handleActivateEnvironment(e, env)}
-                                data-testid="env-activate-btn"
-                                title="Activate environment"
+                                className="inline-action-btn save"
+                                onClick={handleSaveRename}
+                                onMouseDown={(e) => e.preventDefault()}
+                                title="Save"
                               >
-                                <IconCheck size={16} strokeWidth={2} />
+                                <IconCheck size={14} strokeWidth={2} />
                               </button>
-                            )}
+                              <button
+                                className="inline-action-btn cancel"
+                                onClick={handleCancelRename}
+                                onMouseDown={(e) => e.preventDefault()}
+                                title="Cancel"
+                              >
+                                <IconX size={14} strokeWidth={2} />
+                              </button>
+                            </div>
                           </div>
-                        </>
-                      )}
-                    </div>
+                        ) : (
+                          <>
+                            <ColorBadge color={env.color} size={8} />
+                            <span className="environment-name" data-testid="collection-env-name">{env.name}</span>
+                            <div className="environment-actions">
+                              {!isEnvMultiSelected && (
+                                <RowActionsMenu
+                                  onExport={() => actions.openExportModal(env)}
+                                  onSelectAll={selection.selectAllEnvs}
+                                  isAllSelected={selection.isAllSelected}
+                                  onRename={() => handleEnvironmentDoubleClick(env)}
+                                  onDuplicate={() => actions.openCopyModal(env)}
+                                  onDelete={() => actions.openDeleteModal(env)}
+                                  onOpenChange={(open) => actions.handleRowMenuOpenChange(env, open)}
+                                />
+                              )}
+                              {activeEnvironmentUid === env.uid ? (
+                                <div className="activated-checkmark" title="Active environment">
+                                  <IconCheck size={16} strokeWidth={2} />
+                                </div>
+                              ) : (
+                                <button
+                                  className="activate-btn"
+                                  onClick={(e) => handleActivateEnvironment(e, env)}
+                                  data-testid="env-activate-btn"
+                                  title="Activate environment"
+                                >
+                                  <IconCheck size={16} strokeWidth={2} />
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                      <SubEnvironmentList
+                        environment={env}
+                        collection={collection}
+                        isEnvironmentOpen={isEnvOpen}
+                        openSubEnvironmentUid={isSubEnvironmentView ? openSubEnvironment.uid : undefined}
+                        onOpen={handleSubEnvironmentClick}
+                      />
+                    </React.Fragment>
                   );
                 })}
 

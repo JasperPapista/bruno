@@ -23,6 +23,8 @@ import {
   collectionRenamedEvent,
   collectionUnlinkDirectoryEvent,
   collectionUnlinkEnvFileEvent,
+  collectionAddSubEnvFileEvent,
+  collectionUnlinkSubEnvFileEvent,
   collectionUnlinkFileEvent,
   processEnvUpdateEvent,
   workspaceEnvUpdateEvent,
@@ -111,6 +113,12 @@ const useIpcEvents = () => {
       }
       if (type === 'unlinkEnvironmentFile') {
         dispatch(collectionUnlinkEnvFileEvent(val));
+      }
+      if (type === 'addSubEnvironmentFile') {
+        dispatch(collectionAddSubEnvFileEvent(val));
+      }
+      if (type === 'unlinkSubEnvironmentFile') {
+        dispatch(collectionUnlinkSubEnvFileEvent(val));
       }
     };
 

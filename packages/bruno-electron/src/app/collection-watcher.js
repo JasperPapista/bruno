@@ -29,6 +29,8 @@ const { parseLargeRequestWithRedaction } = require('../utils/parse');
 const { transformBrunoConfigAfterRead } = require('../utils/transformBrunoConfig');
 const dotEnvWatcher = require('./dotenv-watcher');
 const { checkpoint } = require('../utils/benchmark');
+const { defaultClassify, ENVIRONMENTS_DIR } = require('../utils/mount');
+const { subEnvironmentSecretsName } = require('../utils/environments');
 
 const MAX_FILE_SIZE = 2.5 * 1024 * 1024;
 const WSL_POLLING_INTERVAL_MS = 2000;
@@ -69,6 +71,15 @@ const isEnvironmentsFolder = (pathname, collectionPath) => {
   const envDirectory = path.join(collectionPath, 'environments');
 
   return path.normalize(dirname) === path.normalize(envDirectory);
+};
+
+const isInsideEnvironmentsFolder = (pathname, collectionPath) => {
+  const relativePath = path.relative(collectionPath, pathname);
+  return relativePath.split(path.sep)[0] === ENVIRONMENTS_DIR;
+};
+
+const isSubEnvironmentFile = (pathname, collectionPath) => {
+  return defaultClassify(path.relative(collectionPath, pathname))?.type === 'subEnvironment';
 };
 
 const isFolderRootFile = (pathname, collectionPath) => {
@@ -116,6 +127,21 @@ const hydrateCollectionRootWithUuid = (collectionRoot) => {
   return collectionRoot;
 };
 
+const hydrateEnvironmentSecrets = (collectionPath, environment, secretsName) => {
+  if (!envHasSecrets(environment)) {
+    return;
+  }
+
+  const envSecrets = environmentSecretsStore.getEnvSecrets(collectionPath, { name: secretsName });
+  _.each(envSecrets, (secret) => {
+    const variable = _.find(environment.variables, (v) => v.name === secret.name && v.secret);
+    if (variable && secret.value) {
+      const decryptionResult = decryptStringSafe(secret.value);
+      variable.value = parseValueByDataType(decryptionResult.value, variable.dataType);
+    }
+  });
+};
+
 const addEnvironmentFile = async (win, pathname, collectionUid, collectionPath) => {
   try {
     const basename = path.basename(pathname);
@@ -140,17 +166,7 @@ const addEnvironmentFile = async (win, pathname, collectionUid, collectionPath) 
 
     _.each(_.get(file, 'data.variables', []), (variable) => (variable.uid = uuid()));
 
-    // hydrate environment variables with secrets
-    if (envHasSecrets(file.data)) {
-      const envSecrets = environmentSecretsStore.getEnvSecrets(collectionPath, file.data);
-      _.each(envSecrets, (secret) => {
-        const variable = _.find(file.data.variables, (v) => v.name === secret.name && v.secret);
-        if (variable && secret.value) {
-          const decryptionResult = decryptStringSafe(secret.value);
-          variable.value = parseValueByDataType(decryptionResult.value, variable.dataType);
-        }
-      });
-    }
+    hydrateEnvironmentSecrets(collectionPath, file.data, file.data.name);
 
     win.webContents.send('main:collection-tree-updated', 'addEnvironmentFile', file);
   } catch (err) {
@@ -181,17 +197,7 @@ const changeEnvironmentFile = async (win, pathname, collectionUid, collectionPat
     file.data.uid = getRequestUid(pathname);
     _.each(_.get(file, 'data.variables', []), (variable) => (variable.uid = uuid()));
 
-    // hydrate environment variables with secrets
-    if (envHasSecrets(file.data)) {
-      const envSecrets = environmentSecretsStore.getEnvSecrets(collectionPath, file.data);
-      _.each(envSecrets, (secret) => {
-        const variable = _.find(file.data.variables, (v) => v.name === secret.name && v.secret);
-        if (variable && secret.value) {
-          const decryptionResult = decryptStringSafe(secret.value);
-          variable.value = parseValueByDataType(decryptionResult.value, variable.dataType);
-        }
-      });
-    }
+    hydrateEnvironmentSecrets(collectionPath, file.data, file.data.name);
 
     // we are reusing the addEnvironmentFile event itself
     // this is because the uid of the pathname remains the same
@@ -222,6 +228,56 @@ const unlinkEnvironmentFile = async (win, pathname, collectionUid) => {
   }
 };
 
+// Serves both add and change: the uid is derived from the pathname, so the renderer updates an
+// existing sub-environment in place, the same way addEnvironmentFile does for environments.
+const addSubEnvironmentFile = async (win, pathname, collectionUid, collectionPath) => {
+  try {
+    const format = getCollectionFormat(collectionPath);
+    const parsed = await parseEnvironment(fs.readFileSync(pathname, 'utf8'), { format });
+    stageToCache(collectionPath, pathname, parsed);
+
+    // A sub-environment always builds on its parent, so an `extends` line in its file is ignored.
+    const data = _.omit(parsed, 'extends');
+    const file = {
+      meta: {
+        collectionUid,
+        pathname,
+        name: path.basename(pathname)
+      },
+      data: {
+        ...data,
+        uid: getRequestUid(pathname),
+        name: path.parse(pathname).name,
+        parentEnvironmentName: path.basename(path.dirname(pathname))
+      }
+    };
+
+    _.each(file.data.variables, (variable) => (variable.uid = uuid()));
+    hydrateEnvironmentSecrets(collectionPath, file.data, subEnvironmentSecretsName(file.data));
+
+    win.webContents.send('main:collection-tree-updated', 'addSubEnvironmentFile', file);
+  } catch (err) {
+    console.error('Error processing sub-environment file: ', err);
+  }
+};
+
+const unlinkSubEnvironmentFile = (win, pathname, collectionUid) => {
+  const file = {
+    meta: {
+      collectionUid,
+      pathname,
+      name: path.basename(pathname)
+    },
+    data: {
+      uid: getRequestUid(pathname),
+      name: path.parse(pathname).name,
+      parentEnvironmentName: path.basename(path.dirname(pathname))
+    }
+  };
+
+  win.webContents.send('main:collection-tree-updated', 'unlinkSubEnvironmentFile', file);
+};
+
 const add = async (win, pathname, collectionUid, collectionPath, useWorkerThread, watcher) => {
   console.log(`watcher add: ${pathname}`);
 
@@ -249,6 +305,13 @@ const add = async (win, pathname, collectionUid, collectionPath, useWorkerThread
 
   if (isEnvironmentsFolder(pathname, collectionPath)) {
     return addEnvironmentFile(win, pathname, collectionUid, collectionPath);
+  }
+
+  if (isInsideEnvironmentsFolder(pathname, collectionPath)) {
+    if (isSubEnvironmentFile(pathname, collectionPath)) {
+      return addSubEnvironmentFile(win, pathname, collectionUid, collectionPath);
+    }
+    return;
   }
 
   if (isCollectionRootFile(pathname, collectionPath)) {
@@ -431,9 +494,8 @@ const add = async (win, pathname, collectionUid, collectionPath, useWorkerThread
 };
 
 const addDirectory = async (win, pathname, collectionUid, collectionPath) => {
-  const envDirectory = path.join(collectionPath, 'environments');
-
-  if (path.normalize(pathname) === path.normalize(envDirectory)) {
+  // environments/ and its sub-environment folders are not request folders
+  if (isInsideEnvironmentsFolder(pathname, collectionPath)) {
     return;
   }
 
@@ -495,6 +557,13 @@ const change = async (win, pathname, collectionUid, collectionPath) => {
 
   if (isEnvironmentsFolder(pathname, collectionPath)) {
     return changeEnvironmentFile(win, pathname, collectionUid, collectionPath);
+  }
+
+  if (isInsideEnvironmentsFolder(pathname, collectionPath)) {
+    if (isSubEnvironmentFile(pathname, collectionPath)) {
+      return addSubEnvironmentFile(win, pathname, collectionUid, collectionPath);
+    }
+    return;
   }
 
   if (isCollectionRootFile(pathname, collectionPath)) {
@@ -633,6 +702,13 @@ const unlink = (win, pathname, collectionUid, collectionPath) => {
       return unlinkEnvironmentFile(win, pathname, collectionUid);
     }
 
+    if (isInsideEnvironmentsFolder(pathname, collectionPath)) {
+      if (isSubEnvironmentFile(pathname, collectionPath)) {
+        return unlinkSubEnvironmentFile(win, pathname, collectionUid);
+      }
+      return;
+    }
+
     let format;
     try {
       format = getCollectionFormat(collectionPath);
@@ -667,9 +743,7 @@ const unlinkDir = async (win, pathname, collectionUid, collectionPath) => {
     if (!fs.existsSync(collectionPath)) {
       return;
     }
-    const envDirectory = path.join(collectionPath, 'environments');
-
-    if (path.normalize(pathname) === path.normalize(envDirectory)) {
+    if (isInsideEnvironmentsFolder(pathname, collectionPath)) {
       return;
     }
 
@@ -720,6 +794,7 @@ const onWatcherSetupComplete = (win, watchPath, collectionUid, watcher, workspac
         workspacePathname: workspacePathname || '',
         environmentPath: collectionSnapshotState?.environment?.collection || '',
         selectedEnvironment: collectionSnapshotState?.selectedEnvironment || '',
+        selectedSubEnvironment: collectionSnapshotState?.selectedSubEnvironment || '',
         hasSnapshotEntry: true
       }
     : {

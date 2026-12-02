@@ -87,7 +87,12 @@ const { transformBrunoConfigBeforeSave, transformBrunoConfigAfterRead } = requir
 const { REQUEST_TYPES } = require('../utils/constants');
 const { cancelOAuth2AuthorizationRequest, isOauth2AuthorizationRequestInProgress } = require('../utils/oauth2-protocol-handler');
 const { findUniqueFolderName } = require('../utils/collection-import');
-const { renameEnvironmentExtendsReferences } = require('../utils/environments');
+const {
+  assertSubEnvironmentsCanMove,
+  deleteSubEnvironmentsOf,
+  moveSubEnvironments,
+  renameEnvironmentExtendsReferences
+} = require('../utils/environments');
 const { saveSpecAndUpdateMetadata, cleanupSpecFilesForCollection } = require('./openapi-sync');
 const {
   validateWorkspacePath,
@@ -833,9 +838,18 @@ const registerRendererEventHandlers = (mainWindow, watcher) => {
       if (!safeToRename(envFilePath, newEnvFilePath)) {
         throw new Error(`environment: ${newEnvFilePath} already exists`);
       }
+      assertSubEnvironmentsCanMove(envFilePath, newEnvFilePath);
 
       moveRequestUid(envFilePath, newEnvFilePath);
       fs.renameSync(envFilePath, newEnvFilePath);
+      moveSubEnvironments({
+        collectionPathname,
+        envFilePath,
+        newEnvFilePath,
+        environmentName,
+        newName,
+        secretsStore: environmentSecretsStore
+      });
 
       // only the yml format persists the name; bru derives it from the filename
       if (format === 'yml') {
@@ -873,6 +887,7 @@ const registerRendererEventHandlers = (mainWindow, watcher) => {
       fs.unlinkSync(envFilePath);
 
       environmentSecretsStore.deleteEnvironment(collectionPathname, environmentName);
+      deleteSubEnvironmentsOf({ collectionPathname, envFilePath, environmentName, secretsStore: environmentSecretsStore });
     } catch (error) {
       return Promise.reject(error);
     }
@@ -2869,3 +2884,4 @@ const registerCollectionsIpc = (mainWindow, watcher) => {
 };
 
 module.exports = registerCollectionsIpc;
+module.exports.resolveEnvironmentFilePath = resolveEnvironmentFilePath;

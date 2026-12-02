@@ -1,0 +1,12 @@
+opencollection: 1.0.0
+info:
+  name: "Sub-environments"
+  type: workspace
+
+collections:
+  - name: "Sub Envs"
+    path: "collections/sub-envs"
+
+specs:
+
+docs: ''

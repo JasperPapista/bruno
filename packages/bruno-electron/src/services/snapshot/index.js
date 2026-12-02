@@ -82,6 +82,7 @@ const collectionSchema = yup.object({
   }).required(),
   environmentPath: yup.string().optional(),
   selectedEnvironment: yup.string().optional(),
+  selectedSubEnvironment: yup.string().optional(),
   isOpen: yup.boolean().required(),
   isMounted: yup.boolean().required(),
   activeTab: activeTabSchema.nullable(),
@@ -175,6 +176,7 @@ class SnapshotManager {
       environment: collection.environment,
       environmentPath: collection.environmentPath,
       selectedEnvironment: collection.selectedEnvironment,
+      selectedSubEnvironment: collection.selectedSubEnvironment,
       isOpen: collection.isOpen,
       isMounted: collection.isMounted
     };
@@ -358,7 +360,8 @@ class SnapshotManager {
       activeTab: isObject(data) && 'activeTab' in data ? data.activeTab : existingCollection?.activeTab,
       tabs: isObject(data) && 'tabs' in data ? data.tabs : existingCollection?.tabs,
       environmentPath: data?.environmentPath ?? existingCollection?.environmentPath,
-      selectedEnvironment: data?.selectedEnvironment ?? existingCollection?.selectedEnvironment
+      selectedEnvironment: data?.selectedEnvironment ?? existingCollection?.selectedEnvironment,
+      selectedSubEnvironment: data?.selectedSubEnvironment ?? existingCollection?.selectedSubEnvironment
     };
 
     const normalizedCollection = this._normalizeCollectionEntry(pathname, mergedCollection);
@@ -394,7 +397,7 @@ class SnapshotManager {
     }
   }
 
-  async updateCollectionEnvironment({ collectionPath, environmentPath, selectedEnvironment, workspacePathname = null }) {
+  async updateCollectionEnvironment({ collectionPath, environmentPath, selectedEnvironment, selectedSubEnvironment, workspacePathname = null }) {
     if (!collectionPath) {
       return;
     }
@@ -421,6 +424,7 @@ class SnapshotManager {
       },
       environmentPath: normalizedEnvironmentPath,
       selectedEnvironment: typeof selectedEnvironment === 'string' ? selectedEnvironment : '',
+      selectedSubEnvironment: typeof selectedSubEnvironment === 'string' ? selectedSubEnvironment : '',
       isOpen: typeof existingCollection.isOpen === 'boolean' ? existingCollection.isOpen : false,
       isMounted: typeof existingCollection.isMounted === 'boolean' ? existingCollection.isMounted : false
     });
@@ -640,6 +644,7 @@ class SnapshotManager {
       },
       environmentPath: normalizedEnvironmentPath,
       selectedEnvironment: typeof collection.selectedEnvironment === 'string' ? collection.selectedEnvironment : '',
+      selectedSubEnvironment: typeof collection.selectedSubEnvironment === 'string' ? collection.selectedSubEnvironment : '',
       isOpen: typeof collection.isOpen === 'boolean' ? collection.isOpen : false,
       isMounted: typeof collection.isMounted === 'boolean' ? collection.isMounted : false,
       activeTab: this._normalizeActiveTab(tabsEntryObject.activeTab ?? collection.activeTab),

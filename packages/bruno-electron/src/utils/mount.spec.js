@@ -1,4 +1,5 @@
-const { isDenied, resolveDenylist } = require('./mount');
+const path = require('node:path');
+const { isDenied, resolveDenylist, defaultClassify } = require('./mount');
 
 describe('mount denylist', () => {
   test('plain folder paths deny the folder and its descendants without matching prefixes', () => {
@@ -81,5 +82,30 @@ describe('mount denylist', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('defaultClassify — environments', () => {
+  const classify = (...segments) => defaultClassify(path.join(...segments));
+
+  test('a file directly in environments/ is an environment', () => {
+    expect(classify('environments', 'local.yml')).toEqual({ format: 'yml', type: 'environment' });
+  });
+
+  test('a file in a folder under environments/ is a sub-environment of that folder', () => {
+    expect(classify('environments', 'local', 'admin.yml')).toEqual({ format: 'yml', type: 'subEnvironment' });
+    expect(classify('environments', 'local', 'admin.bru')).toEqual({ format: 'bru', type: 'subEnvironment' });
+  });
+
+  test('a sub-environment named like a folder root is still a sub-environment', () => {
+    expect(classify('environments', 'local', 'folder.yml')).toEqual({ format: 'yml', type: 'subEnvironment' });
+  });
+
+  test('files nested deeper than one folder under environments/ are not read', () => {
+    expect(classify('environments', 'local', 'admin', 'extra.yml')).toBeNull();
+  });
+
+  test('an environments folder below the collection root holds requests as usual', () => {
+    expect(classify('api', 'environments', 'local', 'get.yml')).toEqual({ format: 'yml', type: 'request' });
   });
 });

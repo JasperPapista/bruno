@@ -25,6 +25,7 @@ import { buildCollectionAppLocators } from './collection/collection-app';
 import { buildCollectionProxyLocators } from './collection/proxy';
 import { buildCodeMirrorLocators } from './shared-ui/code-editor';
 import { buildEnvironmentLocators } from './environment/environment';
+import { buildSubEnvironmentLocators } from './environment/sub-environment';
 import { buildTimelineHeaderLocators, buildTimelineLocators } from './response/timeline';
 import { buildSetAsVariableLocators } from './variable/set-as-variable';
 import { buildDevToolsLocators } from './app-shell/devtools';
@@ -100,6 +101,7 @@ export const buildCommonLocators = (page: Page) => ({
   migrateToYml: buildMigrateToYmlLocators(page),
   renameCollection: buildRenameCollectionLocators(page),
   environment: buildEnvironmentLocators(page),
+  subEnvironment: buildSubEnvironmentLocators(page),
   variablesTab: buildVariablesTabLocators(page),
   actions: buildItemActionLocators(page),
   dropdown: buildDropdownLocators(page),

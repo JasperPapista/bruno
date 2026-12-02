@@ -18,7 +18,7 @@ import {
   doesFolderHaveItemsMatchSearchText,
   doesCollectionHaveItemsMatchingSearchText
 } from 'utils/collections/search';
-import { nextCopyName, resolveEnvironmentInheritance, toVariablesMap } from '@usebruno/common/utils';
+import { nextCopyName, resolveEnvironmentInheritance, resolveSubEnvironment, toVariablesMap } from '@usebruno/common/utils';
 
 const replaceTabsWithSpaces = (str, numSpaces = 2) => {
   if (!str || !str.length || !isString(str)) {
@@ -149,6 +149,69 @@ export const recursivelyGetAllItemUids = (items = []) => {
 
 export const findEnvironmentInCollection = (collection, envUid) => {
   return find(collection.environments, (e) => e.uid === envUid);
+};
+
+/**
+ * The selected sub-environment of `environment`. A selection that belongs to another parent, or
+ * whose file is gone, resolves to none, so the parent is used on its own.
+ */
+export const findActiveSubEnvironment = (collection, environment) => {
+  if (!environment || !collection.activeSubEnvironmentUid) {
+    return undefined;
+  }
+
+  return find(
+    collection.subEnvironments,
+    (e) => e.uid === collection.activeSubEnvironmentUid && e.parentEnvironmentName === environment.name
+  );
+};
+
+export const findSubEnvironmentInCollection = (collection, subEnvironmentUid) => {
+  return find(collection.subEnvironments, (e) => e.uid === subEnvironmentUid);
+};
+
+/**
+ * The environment or sub-environment with this uid. Environment drafts can belong to either, so
+ * code that saves or lists a draft looks its target up here.
+ */
+export const findEnvironmentOrSubEnvironment = (collection, uid) => {
+  return findEnvironmentInCollection(collection, uid) ?? findSubEnvironmentInCollection(collection, uid);
+};
+
+/** `local › admin` for a sub-environment, the plain name for an environment. */
+export const getEnvironmentDisplayName = (environment) => {
+  return environment.parentEnvironmentName ? `${environment.parentEnvironmentName} › ${environment.name}` : environment.name;
+};
+
+/**
+ * The sub-environment of `environment` named like the selected one, so switching `local › admin`
+ * to `prod` keeps `admin` when `prod` has one. Reselecting the current environment keeps its selection.
+ */
+export const findSameNamedSubEnvironment = (collection, environment) => {
+  const selected = find(collection.subEnvironments, (e) => e.uid === collection.activeSubEnvironmentUid);
+  if (!selected) {
+    return undefined;
+  }
+
+  return find(
+    collection.subEnvironments,
+    (e) => e.parentEnvironmentName === environment.name && e.name === selected.name
+  );
+};
+
+/**
+ * An environment of the collection — the active one unless `environmentUid` says otherwise —
+ * resolved with its `extends` chain and, on top, the selected sub-environment when it belongs to it.
+ */
+export const resolveActiveEnvironment = (collection, { merge = false, environmentUid = collection.activeEnvironmentUid } = {}) => {
+  const environment = findEnvironmentInCollection(collection, environmentUid);
+
+  return resolveSubEnvironment({
+    environments: collection.environments,
+    targetEnvironment: environment,
+    subEnvironment: findActiveSubEnvironment(collection, environment),
+    merge
+  });
 };
 
 /** Active collection environment uid; `realActiveEnvironmentUid` wins when set. */
@@ -1285,11 +1348,7 @@ export const getEnvironmentVariables = (collection) => {
     return {};
   }
 
-  const environment = resolveEnvironmentInheritance({
-    environments: collection.environments,
-    targetEnvironment: findEnvironmentInCollection(collection, collection.activeEnvironmentUid),
-    merge: true
-  });
+  const environment = resolveActiveEnvironment(collection, { merge: true });
 
   return toVariablesMap(environment?.variables);
 };
@@ -1301,11 +1360,7 @@ export const getEnvironmentVariablesMasked = (collection) => {
   }
 
   // Inherited variables are merged in so a secret defined on a parent is masked too.
-  const environment = resolveEnvironmentInheritance({
-    environments: collection.environments,
-    targetEnvironment: findEnvironmentInCollection(collection, collection.activeEnvironmentUid),
-    merge: true
-  });
+  const environment = resolveActiveEnvironment(collection, { merge: true });
   if (!environment || !environment.variables) {
     return [];
   }
@@ -1882,6 +1937,16 @@ const buildTreePathsByItemUid = (items, prefix, treePathsByItemUid) => {
 };
 
 /** Precomputed paths and merged env rows for repeated scope lookups during one collection scan. */
+/**
+ * The environment a variable found in the active environment scope is defined in: the selected
+ * sub-environment when there is one, since its own rows are what the scope can edit; rows that
+ * come from the parent carry `inheritedFrom` and stay read-only.
+ */
+const findVariableScopeEnvironment = (collection, environmentUid) => {
+  const environment = findEnvironmentInCollection(collection, environmentUid);
+  return findActiveSubEnvironment(collection, environment) ?? environment ?? null;
+};
+
 export const createVariableScopeScanContext = (collection) => {
   if (!collection) {
     return null;
@@ -1896,11 +1961,10 @@ export const createVariableScopeScanContext = (collection) => {
   let environmentVariables = null;
   const activeEnvironmentUidForScope = getEffectiveActiveEnvironmentUid(collection);
   if (activeEnvironmentUidForScope) {
-    environment = findEnvironmentInCollection(collection, activeEnvironmentUidForScope);
+    environment = findVariableScopeEnvironment(collection, activeEnvironmentUidForScope);
     if (environment) {
-      environmentVariables = resolveEnvironmentInheritance({
-        environments: collection.environments,
-        targetEnvironment: environment,
+      environmentVariables = resolveActiveEnvironment(collection, {
+        environmentUid: activeEnvironmentUidForScope,
         merge: true
       }).variables;
     }
@@ -2004,18 +2068,13 @@ export const getVariableScope = (variableName, collection, item, options = {}) =
   }
 
   // 3. Check Environment Variables
+  const activeEnvironmentUidForScope = getEffectiveActiveEnvironmentUid(collection);
   const environment = scanContext?.environment
-    ?? (() => {
-      const activeEnvironmentUidForScope = getEffectiveActiveEnvironmentUid(collection);
-      return activeEnvironmentUidForScope
-        ? findEnvironmentInCollection(collection, activeEnvironmentUidForScope)
-        : null;
-    })();
+    ?? (activeEnvironmentUidForScope ? findVariableScopeEnvironment(collection, activeEnvironmentUidForScope) : null);
   const environmentVariables = scanContext
     ? scanContext.environmentVariables
-    : (environment ? resolveEnvironmentInheritance({
-        environments: collection.environments,
-        targetEnvironment: environment,
+    : (environment ? resolveActiveEnvironment(collection, {
+        environmentUid: activeEnvironmentUidForScope,
         merge: true
       }).variables : null);
 

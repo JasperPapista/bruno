@@ -65,6 +65,7 @@ export {
   getInheritableEnvironments,
   getInheritedEnvironments,
   resolveEnvironmentInheritance,
+  resolveSubEnvironment,
   validatedEnvironmentName,
   validatedEnvironmentExtendsFrom
 } from './environment-inheritance';

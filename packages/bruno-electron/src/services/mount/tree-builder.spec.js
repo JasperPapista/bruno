@@ -81,6 +81,44 @@ describe('buildTree — environments', () => {
   });
 });
 
+describe('buildTree — sub-environments', () => {
+  const buildSubEnvironments = (entries) =>
+    buildTree(COLLECTION_PATH, new Map(entries.map(([relativePath, data]) => [relativePath, { data, raw: '' }])));
+
+  it('lists a file in an environment folder as a sub-environment of that environment', () => {
+    const tree = buildSubEnvironments([
+      [path.join('environments', 'local.yml'), { name: 'local', variables: [] }],
+      [path.join('environments', 'local', 'admin.yml'), { name: 'stale', variables: [{ name: 'username', value: 'admin' }] }]
+    ]);
+
+    expect(tree.environments.map((e) => e.name)).toEqual(['local']);
+    expect(tree.subEnvironments).toHaveLength(1);
+    expect(tree.subEnvironments[0]).toMatchObject({
+      name: 'admin',
+      parentEnvironmentName: 'local',
+      variables: [{ name: 'username', value: 'admin' }]
+    });
+    expect(tree.items).toEqual([]);
+  });
+
+  it('gives same-named sub-environments of different parents distinct uids', () => {
+    const tree = buildSubEnvironments([
+      [path.join('environments', 'local', 'admin.yml'), { variables: [] }],
+      [path.join('environments', 'prod', 'admin.yml'), { variables: [] }]
+    ]);
+
+    const [first, second] = tree.subEnvironments;
+    expect(first.uid).not.toBe(second.uid);
+    expect(tree.subEnvironments.map((e) => e.parentEnvironmentName).sort()).toEqual(['local', 'prod']);
+  });
+
+  it('drops an extends line, since a sub-environment always builds on its parent', () => {
+    const tree = buildSubEnvironments([[path.join('environments', 'local', 'admin.yml'), { variables: [], extends: 'prod' }]]);
+
+    expect(tree.subEnvironments[0]).not.toHaveProperty('extends');
+  });
+});
+
 describe('buildTree — uid hydration', () => {
   it('hydrates exactly the request lists this spec covers', () => {
     expect(REQUEST_UID_PATHS.map(([dotPath]) => dotPath).sort()).toEqual(

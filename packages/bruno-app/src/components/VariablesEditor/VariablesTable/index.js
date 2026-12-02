@@ -23,7 +23,17 @@ const VariablesTable = ({
       isKeyField: true,
       sortable: true,
       readOnly: true,
-      width: '35%'
+      width: '35%',
+      render: ({ row }) => (
+        <span className="variable-name truncate" title={row.inheritedFrom ? `Inherited from ${row.inheritedFrom.name}` : row.name}>
+          {row.name}
+          {row.inheritedFrom && (
+            <span className="variable-source" data-testid="variable-inherited-from">
+              {row.inheritedFrom.name}
+            </span>
+          )}
+        </span>
+      )
     },
     {
       key: 'value',

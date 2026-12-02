@@ -3,6 +3,7 @@ import { openCollectionSettings } from 'providers/ReduxStore/slices/collections/
 import { updatedFolderSettingsSelectedTab } from 'providers/ReduxStore/slices/collections';
 import { addTab, focusTab, updateRequestPaneTab, updateTabState } from 'providers/ReduxStore/slices/tabs';
 import { VARIABLE_ADD_SCOPES } from 'utils/common/constants';
+import { findEnvironmentInCollectionByName, findSubEnvironmentInCollection } from 'utils/collections';
 
 const DEFINITION_SCROLL_POLL_TIMEOUT_MS = 1500;
 const DEFINITION_HIGHLIGHT_DURATION_MS = 1500;
@@ -66,11 +67,12 @@ const scrollDefinitionIntoView = (scopeType, variableName) => {
 };
 
 // pins the environment and the sub-tab (Variables or Secrets) to the given tab's state.
-const pinEnvironmentTabState = (dispatch, tabUid, environmentUid, scopeInfo) => {
+const pinEnvironmentTabState = (dispatch, tabUid, environmentUid, scopeInfo, extraTabState = {}) => {
   dispatch(updateTabState({
     uid: tabUid,
     tabState: {
       ...(environmentUid ? { envUid: environmentUid } : {}),
+      ...extraTabState,
       environment: { tab: scopeInfo.data?.variable?.secret ? 'secrets' : 'variables' }
     }
   }));
@@ -123,9 +125,14 @@ export const goToVariableDefinition = (scopeInfo, collection, item, variableName
     case VARIABLE_ADD_SCOPES.ENVIRONMENT: {
       const environmentTabUid = `${collection.uid}-environment-settings`;
       const environmentUid = scopeInfo.inheritedFrom?.uid || scopeInfo.data?.environment?.uid;
+      // A sub-environment's row opens under its environment in the settings tab.
+      const subEnvironment = findSubEnvironmentInCollection(collection, environmentUid);
+      const parentEnvironment = subEnvironment && findEnvironmentInCollectionByName(collection, subEnvironment.parentEnvironmentName);
       dispatch(addTab({ uid: environmentTabUid, collectionUid: collection.uid, type: 'environment-settings' }));
 
-      pinEnvironmentTabState(dispatch, environmentTabUid, environmentUid, scopeInfo);
+      pinEnvironmentTabState(dispatch, environmentTabUid, parentEnvironment?.uid ?? environmentUid, scopeInfo, {
+        subEnvUid: subEnvironment?.uid ?? null
+      });
       break;
     }
 

@@ -7,7 +7,7 @@ import GlobalSearchModal from 'components/GlobalSearchModal';
 import SaveRequestsModal from 'providers/App/ConfirmAppClose/SaveRequestsModal';
 import filter from 'lodash/filter';
 import each from 'lodash/each';
-import { findCollectionByUid, findItemInCollection, flattenItems, isItemARequest, hasRequestChanges, findEnvironmentInCollection } from 'utils/collections';
+import { findCollectionByUid, findItemInCollection, flattenItems, isItemARequest, hasRequestChanges, findEnvironmentOrSubEnvironment } from 'utils/collections';
 import { addTab, focusTab, reorderTabs } from 'providers/ReduxStore/slices/tabs';
 import { saveMultipleRequests, saveMultipleCollections, saveMultipleFolders, saveEnvironment, reopenClosedTab } from 'providers/ReduxStore/slices/collections/actions';
 import { toggleSidebarCollapse, savePreferences } from 'providers/ReduxStore/slices/app';
@@ -225,7 +225,7 @@ export const HotkeysProvider = (props) => {
       // Environment draft
       if (collection.environmentsDraft) {
         const { environmentUid, variables } = collection.environmentsDraft;
-        const environment = findEnvironmentInCollection(collection, environmentUid);
+        const environment = findEnvironmentOrSubEnvironment(collection, environmentUid);
         if (environment && variables) {
           dispatch(saveEnvironment(variables, environmentUid, collectionUid))
             .catch((err) =>

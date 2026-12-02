@@ -1,0 +1,6 @@
+name: admin
+variables:
+  - name: username
+    value: admin
+  - name: password
+    value: secret1

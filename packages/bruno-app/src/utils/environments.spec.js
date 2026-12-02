@@ -3,7 +3,7 @@ jest.mock('nanoid', () => ({
   customAlphabet: () => () => 'aaaaaaaaaaaaaaaaaaaa1'
 }));
 
-import { applyScriptEnvVars, buildEnvVariable, stripEnvVarUid, writesCollidingSecrets, orderEnvironmentsByInheritance, isEnvironmentValidationError, DUPLICATE_SECRET_NAMES_ERROR, generateCopyName } from './environments';
+import { applyScriptEnvVars, buildEnvVariable, stripEnvVarUid, writesCollidingSecrets, orderEnvironmentsByInheritance, isEnvironmentValidationError, DUPLICATE_SECRET_NAMES_ERROR, generateCopyName, getSubEnvironmentNameError } from './environments';
 import { invalidVariableNamesError } from './common/variables';
 
 describe('buildEnvVariable — dataType preservation for env export/import', () => {
@@ -706,5 +706,29 @@ describe('orderEnvironmentsByInheritance', () => {
     const base = env('base');
 
     expect(orderEnvironmentsByInheritance([dev, base])).toEqual([dev, base]);
+  });
+});
+
+describe('getSubEnvironmentNameError', () => {
+  const siblings = [{ uid: 'sub-admin', name: 'admin' }, { uid: 'sub-user', name: 'user-x' }];
+
+  it('accepts a new name', () => {
+    expect(getSubEnvironmentNameError('readonly', siblings)).toBeNull();
+  });
+
+  it('rejects an empty name', () => {
+    expect(getSubEnvironmentNameError('  ', siblings)).toBe('Name is required');
+  });
+
+  it('rejects a name a sibling already has, ignoring case', () => {
+    expect(getSubEnvironmentNameError('Admin', siblings)).toBe('Sub-environment already exists');
+  });
+
+  it('lets a sub-environment keep its own name while renaming', () => {
+    expect(getSubEnvironmentNameError('admin', siblings, 'sub-admin')).toBeNull();
+  });
+
+  it('rejects a name that cannot be a file name', () => {
+    expect(getSubEnvironmentNameError('a/b', siblings)).not.toBeNull();
   });
 });

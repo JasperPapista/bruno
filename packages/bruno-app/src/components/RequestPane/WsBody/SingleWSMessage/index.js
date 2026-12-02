@@ -1,5 +1,4 @@
 import { IconTrash, IconSend, IconChevronRight, IconChevronDown } from '@tabler/icons';
-import { resolveEnvironmentInheritance } from '@usebruno/common/utils';
 import CodeEditor from 'components/CodeEditor/index';
 import ToolHint from 'components/ToolHint/index';
 import { get } from 'lodash';
@@ -9,7 +8,7 @@ import { useTheme } from 'providers/Theme';
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { queueWsMessage, ensureWsConnection } from 'utils/network/index';
-import { findCollectionByUid, findEnvironmentInCollection } from 'utils/collections/index';
+import { findCollectionByUid, resolveActiveEnvironment } from 'utils/collections/index';
 import toast from 'react-hot-toast';
 import { REQUEST_BODY_EDITOR_CLASS } from 'utils/common/constants';
 import WSRequestBodyMode from '../BodyMode/index';
@@ -164,10 +163,7 @@ export const SingleWSMessage = ({
   const onSendMessage = useCallback(async () => {
     try {
       const col = findCollectionByUid(collections, collection.uid);
-      const environment = resolveEnvironmentInheritance({
-        environments: col?.environments,
-        targetEnvironment: findEnvironmentInCollection(col, col?.activeEnvironmentUid)
-      });
+      const environment = resolveActiveEnvironment(col);
 
       // Auto-connect if needed; while CONNECTING just queue — open flushes.
       await ensureWsConnection(item, col, environment, col?.runtimeVariables);
