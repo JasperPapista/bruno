@@ -1,0 +1,51 @@
+name: Release Fork Build
+on:
+  push:
+    tags: ['fork-v*']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-mac:
+    name: Build and release (macOS arm64)
+    timeout-minutes: 60
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Node Dependencies
+        uses: ./.github/actions/common/setup-node-deps
+
+      - name: Build web app
+        run: npm run build:web
+
+      # Same preparation as scripts/build-electron.sh, which only builds with the upstream config.
+      - name: Copy web build into electron
+        run: |
+          rm -rf packages/bruno-electron/out packages/bruno-electron/web
+          mkdir packages/bruno-electron/web
+          cp -r packages/bruno-app/dist/. packages/bruno-electron/web/
+          perl -pi -e 's@/static/@static/@g' packages/bruno-electron/web/*.html
+          perl -pi -e 's@/static/font@../../static/font@g' packages/bruno-electron/web/static/css/*.css
+          find packages/bruno-electron/web -name '*.map' -type f -delete
+
+      - name: Package app
+        working-directory: packages/bruno-electron
+        env:
+          BRUNO_FORK_VERSION: ${{ github.ref_name }}
+        run: |
+          export BRUNO_FORK_VERSION="${BRUNO_FORK_VERSION#fork-v}"
+          npx electron-builder --mac --publish never --config electron-builder-config.fork.js
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: true
+          generate_release_notes: true
+          files: |
+            packages/bruno-electron/out/*.dmg
+            packages/bruno-electron/out/*.zip
